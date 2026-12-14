@@ -1,6 +1,6 @@
 # rusql vs MySQL 8.0 — Compatibility Test Report
 
-**As of:** 2026-10-12 (`main` after M137 / Phase S in progress; Phases S–Z remain)  
+**As of:** 2026-12-14 (`main` through M201; Phases S–Y and Phase Z M196–M201 are on `main`; M202–M210 remain; not a drop-in)  
 **Audience:** anyone asking “can I run my app on rusql instead of MySQL?”  
 **简体中文:** [rusql-vs-mysql.md](../../zh-CN/reports/rusql-vs-mysql.md)
 
@@ -12,7 +12,7 @@ This report is the current user-facing comparison. Historical snapshots: [June 2
 
 **No — not as a drop-in replacement for MySQL 8.0.**
 
-rusql speaks the MySQL wire protocol and matches Docker MySQL 8.0 on every portable statement in the current differential suite. That is real progress. It is still a **growing subset**, not a complete engine: many everyday statements error, several `SHOW` catalogs are stubs, locking/`FOR UPDATE` is a no-op, and replication can apply a one-shot dump after `CHANGE MASTER` / `START SLAVE` plus a manual promote (`SET GLOBAL read_only=OFF`), not automatic failover.
+rusql speaks the MySQL wire protocol and matches Docker MySQL 8.0 on every portable statement in the current differential suite. That is real progress. It is still a **growing subset**, not a complete engine: many everyday statements error, several `SHOW` catalogs are stubs, `SELECT … FOR UPDATE` on a single-column primary key takes an exclusive row lock (conflicting DML waits or errno 1205; `FOR SHARE` / `NOWAIT` / `SKIP LOCKED` stay syntax-only), and replication can apply a one-shot dump after `CHANGE MASTER` / `START SLAVE` plus a manual promote (`SET GLOBAL read_only=OFF`), not automatic failover.
 
 | Question | Answer |
 |----------|--------|

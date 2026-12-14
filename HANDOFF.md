@@ -2,9 +2,9 @@
 
 | Field | Value |
 |-------|-------|
-| Last updated | 2026-11-09 |
+| Last updated | 2026-12-14 |
 | Branch | `main` |
-| Next step | Public-release gap snapshot (2026-11-10): Stage 0 preview + M196–M201 are on `main`. Remaining to GA: M202–M210 (9 issues). Next sequenced product issue is M202 ([#355](https://github.com/tanbamboo/rusql/issues/355)) — already `agent-ready` + `needs-human`. Do not mass-label later Phase Z. Path: [public-release-roadmap.md](docs/en/specs/public-release-roadmap.md). Ultimate MySQL 8.0 goal is **not** complete until M209+M210. |
+| Next step | Developer preview is the deliverable (`v0.1.0-preview`). Open queue is M202–M210 only (9 issues). Next sequenced product issue is M202 ([#355](https://github.com/tanbamboo/rusql/issues/355)) — already `agent-ready` + `needs-human`. Do not mass-label later Phase Z. Path: [public-release-roadmap.md](docs/en/specs/public-release-roadmap.md). Ultimate MySQL 8.0 goal is **not** complete until M209+M210. |
 
 ## Ultimate goal
 
@@ -14,7 +14,7 @@
 
 | Layer | Status |
 |-------|--------|
-| CI on `main` | Green through M200. M201 is this ship. |
+| CI on `main` | Green through M201. Open queue is M202–M210 only. |
 | Roadmap M36–M61 + PERF-B* | Complete |
 | Phase Q–W | **Complete** on `main` |
 | Phase X M181 | **Complete** on `main` via PR #435. `--ssl-cert` / `--ssl-key` present the certificate. Plaintext default remains. Errno **1043** / **3159**. Not `REQUIRE SSL` |
@@ -92,7 +92,7 @@ node scripts/mysql-diff.mjs
 - `mysql.user` is a virtual catalog table: `Host`, `User`, `plugin`, `ssl_type`. `ssl_type` is `ANY` or an empty string. The text protocol encodes that empty string as SQL NULL. `authentication_string` is errno **1054**. Do not put password hashes in mysql-diff output. Roles are not rows. Disk edits to `mysql.user.json` apply on `FLUSH PRIVILEGES` (or process restart). The reload replaces memory; it does not merge.
 - `FLUSH TABLES` / `FLUSH TABLES WITH READ LOCK` are errno **1235** for `root` and do not lock or drop databases. Non-root `FLUSH` is errno **1227**. mysql-diff `flush_privileges` compares only the privilege form (MySQL succeeds on `FLUSH TABLES`).
 - M200 clone is a recursive file copy of `--data-dir` only. It does not follow symlinks out of the data directory and does not invent a `mysql.plugin` row for `clone`. Quiesce writers before cloning when a consistent replica seed is required.
-- Do not mass-label Phase Z. Phase Y is complete through M195 ([#348](https://github.com/tanbamboo/rusql/issues/348)). M196–M200 are on `main`. After M200 merge, next is M201 UDF ([#354](https://github.com/tanbamboo/rusql/issues/354)) only. M210 cannot close without the accepted M198 ADR. Accepting that ADR does not finish M210.
+- Do not mass-label Phase Z. Phases W–Y and Phase Z M196–M201 are on `main`. The open queue is M202–M210 only. Next sequenced issue is M202 ([#355](https://github.com/tanbamboo/rusql/issues/355)), already `agent-ready` and `needs-human`. M210 cannot close without the accepted M198 ADR. Accepting that ADR does not finish M210. The ultimate goal is **not** achieved.
 - Committed rows survive a kill only under default `--wal-sync always` (and an explicit `COMMIT` under `batch`). `none` does not `fsync`. A torn WAL tail is only the bytes after the last newline. A corrupt complete line fails open and is left on disk. rusql does not create `.ibd` files. `@@innodb_file_per_table` is errno **1193**.
 - FULLTEXT tokens are ASCII runs of length at least 3, lowercased, one posting per document. CJK is not indexed (not an ngram parser). A hit is inclusion, not an InnoDB score. No index is errno **1191** before the search mode is checked, so natural language without an index is also **1191**. With an index, natural language and query expansion are errno **1235**. `information_schema` `MATCH` is **1191**. Duplicate index names stay the existing storage error (protocol **1105**), not MySQL **1061**.
 - Geometry cells are lowercase hex (4-byte little-endian SRID, then ISO little-endian WKB), not raw WKB. `ST_AsText`, `ST_X`, `ST_Y`, `ST_Latitude`, and `ST_Longitude` follow the printed ordinate order. MySQL swaps axes inside SRID 4326 WKB; rusql does not, so `HEX()` of a 4326 point will not match. `ST_SRID` still swaps when exactly one of the old and new SRID is 4326.
