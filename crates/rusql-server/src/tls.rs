@@ -81,6 +81,9 @@ pub struct AcceptedConnection<S> {
     pub auth_seq: u8,
 }
 
+// rustls 0.23.49 deprecates the ring provider because it has no post-quantum
+// key exchange. M181 still uses ring; the handshake behavior is unchanged.
+#[allow(deprecated)]
 fn ring_provider() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
