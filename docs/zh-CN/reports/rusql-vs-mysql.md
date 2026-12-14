@@ -1,6 +1,6 @@
 # rusql 与 MySQL 8.0 — 兼容性测试报告
 
-**截止日期：** 2026-10-12（`main` 在 M137 / 阶段 S 进行中；阶段 S–Z 仍待做）  
+**截止日期：** 2026-12-14（`main` 至 M201；阶段 S–Y 与阶段 Z 的 M196–M201 已在 `main`；M202–M210 仍开放；不是即插即用）  
 **读者：** 想知道「能不能把 rusql 当 MySQL 用」的用户  
 **English:** [rusql-vs-mysql.md](../../en/reports/rusql-vs-mysql.md)
 
@@ -12,7 +12,7 @@
 
 **不能把 rusql 当作 MySQL 8.0 的即插即用替代。**
 
-rusql 使用 MySQL 线协议，并且在当前差异测试套件里，每条可移植语句都与 Docker MySQL 8.0 对齐。这是真实进展。它仍是**不断扩展的子集**，不是完整引擎：许多日常语句会报错，部分 `SHOW` 目录是桩数据，`FOR UPDATE` 不加锁，复制可以在 `CHANGE MASTER` / `START SLAVE` 之后做一次性 dump 应用，外加手动提升（`SET GLOBAL read_only=OFF`），不是自动故障转移。
+rusql 使用 MySQL 线协议，并且在当前差异测试套件里，每条可移植语句都与 Docker MySQL 8.0 对齐。这是真实进展。它仍是**不断扩展的子集**，不是完整引擎：许多日常语句会报错，部分 `SHOW` 目录是桩数据，单列主键上的 `SELECT … FOR UPDATE` 持有排他行锁（冲突 DML 会等待或返回 errno 1205；`FOR SHARE` / `NOWAIT` / `SKIP LOCKED` 仍只接受语法），复制可以在 `CHANGE MASTER` / `START SLAVE` 之后做一次性 dump 应用，外加手动提升（`SET GLOBAL read_only=OFF`），不是自动故障转移。
 
 | 问题 | 答案 |
 |------|------|
@@ -193,7 +193,8 @@ node scripts/mysql-gap-probe.mjs     # 清单；不是通过/失败门禁
 | `SET GLOBAL` | 拒绝（errno 1229） | 服务器范围 |
 | `SET TRANSACTION ISOLATION LEVEL` | 只覆盖 `@@transaction_isolation` | 改变引擎隔离级别 |
 | 引擎隔离 | 快照（MVCC） | InnoDB REPEATABLE READ + next-key 锁 |
-| `SELECT … FOR UPDATE` / `FOR SHARE` / `SKIP LOCKED` | **空操作** — 同行，不等待 | 行锁 |
+| `SELECT … FOR UPDATE`（单列主键） | **部分（M157）** — 排他行锁；冲突 DML 等待或 errno 1205 | 完整 InnoDB 锁 |
+| `FOR SHARE` / `SKIP LOCKED` / `NOWAIT` | 仅语法；无共享锁 / 跳过 / 不等待的对等行为 | 行锁 |
 | `SHOW STATUS` / `SHOW TABLE STATUS` / `SHOW ENGINES` | M190：`Questions`、`Uptime`、`Threads_connected` 为实时值；其余状态名和引擎单元格仍是桩 | 实时引擎统计 |
 | `SHOW ENGINE INNODB STATUS` | M193 rusql 事务与行锁/间隙锁快照；头部 `INNODB MONITOR OUTPUT`；未知引擎 errno 1286；无缓冲池 | 实时 InnoDB monitor 转储 |
 | `SHOW WARNINGS` / `SHOW ERRORS` | 空列表（除非填入） | 实时诊断 |
