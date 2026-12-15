@@ -4,7 +4,7 @@
 **读者：** 想知道「能不能把 rusql 当 MySQL 用」的用户  
 **English:** [rusql-vs-mysql.md](../../en/reports/rusql-vs-mysql.md)
 
-这是当前用户向对比。历史快照：[2026-06](../../en/reports/database-compat-report-2026-06-30.md)、[2026-07](../../en/reports/functional-test-report-2026-07-03.md)、[2026-08 性能](performance-benchmark-2026-08-11.md)、[2026-12 协议实测](end-user-protocol-test-2026-12-15.md)。
+这是当前用户向对比。历史快照：[2026-06](../../en/reports/database-compat-report-2026-06-30.md)、[2026-07](../../en/reports/functional-test-report-2026-07-03.md)、[2026-08 性能](performance-benchmark-2026-08-11.md)、[2026-12 协议实测](end-user-protocol-test-2026-12-15.md)、[2026-12 基础清单](fundamental-protocol-suite-2026-12-15.md)。
 
 ---
 

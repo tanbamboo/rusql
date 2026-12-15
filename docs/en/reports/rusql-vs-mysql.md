@@ -4,7 +4,7 @@
 **Audience:** anyone asking “can I run my app on rusql instead of MySQL?”  
 **简体中文:** [rusql-vs-mysql.md](../../zh-CN/reports/rusql-vs-mysql.md)
 
-This report is the current user-facing comparison. Historical snapshots: [June 2026](database-compat-report-2026-06-30.md), [July 2026](functional-test-report-2026-07-03.md), [August 2026 performance](performance-benchmark-2026-08-11.md), [December 2026 protocol run](end-user-protocol-test-2026-12-15.md).
+This report is the current user-facing comparison. Historical snapshots: [June 2026](database-compat-report-2026-06-30.md), [July 2026](functional-test-report-2026-07-03.md), [August 2026 performance](performance-benchmark-2026-08-11.md), [December 2026 protocol run](end-user-protocol-test-2026-12-15.md), [December 2026 fundamental checklist](fundamental-protocol-suite-2026-12-15.md).
 
 ---
 
