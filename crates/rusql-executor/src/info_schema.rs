@@ -1977,7 +1977,8 @@ mod tests {
 
         match scan_information_schema_schemata(&eng) {
             QueryResult::Rows { rows, .. } => {
-                assert_eq!(rows[0][0], "rusql");
+                let names: Vec<&str> = rows.iter().map(|r| r[0].as_str()).collect();
+                assert_eq!(names, vec!["mysql", "performance_schema", "rusql", "sys"]);
             }
             _ => panic!("expected rows"),
         }
