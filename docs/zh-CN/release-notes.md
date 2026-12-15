@@ -6,7 +6,18 @@
 
 ---
 
-## 最新：M201 UDF `.so` 安全跳过（2026-11-09）
+## 最新：测试预发布 0.1.0-rc2（2026-12-15）
+
+**内容**：开发者预览测试标签，不是即插即用。`rusql-server --version` 打印 `0.1.0-rc2`。`SELECT VERSION()` 仍是 `8.0.33-rusql`。基础 MySQL 协议清单相对 MySQL 8.0.46 复测：89 一致、6 差异、3 缺口（原先 58 / 12 / 28）。报告：[fundamental-protocol-suite-2026-12-15-rc2.md](reports/fundamental-protocol-suite-2026-12-15-rc2.md)。
+
+有意保留的差异：`VERSION()`、`USER()` 主机、`CONNECTION_ID()`、`SHOW DATABASES`（不编造 `mysql`、`performance_schema`、`sys`），以及大约差一秒的 `NOW()`。仍未关闭：`RANGE` 窗口帧、结果文本里 `苹果` 的 UTF-8 显示、`SHOW INDEX` 列布局，以及 errno 1064 的解析器文本（SQLSTATE 已是 `42000`）。
+
+```bash
+cargo test -p rusql-executor checklist_constraints
+python3 scripts/fundamental-protocol-suite.py
+```
+
+## 上一版：M201 UDF `.so` 安全跳过（2026-11-09）
 
 **内容**：原生 UDF 共享库因**安全**原因列为 **out of scope**。`CREATE FUNCTION … SONAME` / `CREATE AGGREGATE FUNCTION … SONAME` 返回 errno **1064**，不会加载库。SQL 存储函数（M63）仍可用。不是插件加载器（M202）。MySQL 8.0 兼容**尚未**完成。ADR：[adr-m201-udf-so.md](architecture/adr-m201-udf-so.md)。
 

@@ -265,9 +265,9 @@ fn eval_binary(
         return Ok(String::new());
     }
     match op {
-        BinaryOperator::Plus => num_op(&l, &r, |a, b| a + b),
-        BinaryOperator::Minus => num_op(&l, &r, |a, b| a - b),
-        BinaryOperator::Multiply => num_op(&l, &r, |a, b| a * b),
+        BinaryOperator::Plus => num_op(&l, &r, |a, b| a + b, ScaleMode::Max),
+        BinaryOperator::Minus => num_op(&l, &r, |a, b| a - b, ScaleMode::Max),
+        BinaryOperator::Multiply => num_op(&l, &r, |a, b| a * b, ScaleMode::Sum),
         BinaryOperator::Divide => {
             let a: f64 = l
                 .parse()
@@ -356,17 +356,46 @@ fn eval_case(
     }
 }
 
-fn num_op<F>(l: &str, r: &str, f: F) -> Result<String, ExecError>
+enum ScaleMode {
+    /// `+` / `-` keep the wider scale (`1.50 + 2` → `3.50`).
+    Max,
+    /// `*` adds the scales (`1.50 * 2` → `3.00`).
+    Sum,
+}
+
+fn num_op<F>(l: &str, r: &str, f: F, scale_mode: ScaleMode) -> Result<String, ExecError>
 where
-    F: Fn(i64, i64) -> i64,
+    F: Fn(f64, f64) -> f64,
 {
-    let a: i64 = l
+    let a: f64 = l
         .parse()
         .map_err(|_| ExecError::Message("arithmetic on non-numeric".into()))?;
-    let b: i64 = r
+    let b: f64 = r
         .parse()
         .map_err(|_| ExecError::Message("arithmetic on non-numeric".into()))?;
-    Ok(f(a, b).to_string())
+    let scale = match scale_mode {
+        ScaleMode::Max => decimal_scale(l).max(decimal_scale(r)),
+        ScaleMode::Sum => decimal_scale(l).saturating_add(decimal_scale(r)),
+    };
+    Ok(format_scaled(f(a, b), scale))
+}
+
+fn decimal_scale(text: &str) -> u32 {
+    text.split_once('.')
+        .map(|(_, frac)| frac.len() as u32)
+        .unwrap_or(0)
+}
+
+fn format_scaled(value: f64, scale: u32) -> String {
+    if scale == 0 {
+        if value.fract() == 0.0 && value.abs() < i64::MAX as f64 {
+            format!("{}", value as i64)
+        } else {
+            format!("{value}")
+        }
+    } else {
+        format!("{:.*}", scale as usize, value)
+    }
 }
 
 fn eval_function(
@@ -427,7 +456,10 @@ fn eval_function(
         }
         "DATABASE" | "SCHEMA" => {
             require_no_args(func)?;
-            let db = session.map(|s| s.database.as_str()).unwrap_or("rusql");
+            let db = session
+                .filter(|s| s.database_selected)
+                .map(|s| s.database.as_str())
+                .unwrap_or("");
             Ok(db.to_string())
         }
         "USER" | "CURRENT_USER" | "SESSION_USER" => {

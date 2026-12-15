@@ -168,6 +168,27 @@ impl<'a> OverlayEngine<'a> {
         Ok(())
     }
 
+    /// The overlay heap starts with only the default schema. Copy the base schema
+    /// before `create_table`, or `INSERT` after `BEGIN` reports an unknown database.
+    fn ensure_overlay_database(&mut self, schema: &str) -> Result<(), StorageError> {
+        if self
+            .txn
+            .overlay
+            .list_databases()
+            .iter()
+            .any(|name| name == schema)
+        {
+            return Ok(());
+        }
+        let (charset, collation) = self
+            .base
+            .database_charset_collation(schema)
+            .unwrap_or_else(|| ("utf8mb4".to_string(), "utf8mb4_0900_ai_ci".to_string()));
+        self.txn
+            .overlay
+            .create_database_with_charset(schema, Some(&charset), Some(&collation))
+    }
+
     /// Copy committed table + indexes. `create_table` already adds PRIMARY, so skip those.
     fn copy_base_table(&mut self, table: &str) -> Result<(), StorageError> {
         let meta = self
@@ -176,6 +197,7 @@ impl<'a> OverlayEngine<'a> {
             .into_iter()
             .find(|m| table_storage_key(&m.schema, &m.name) == table)
             .ok_or_else(|| StorageError::table_not_found(table))?;
+        self.ensure_overlay_database(&meta.schema)?;
         self.txn.overlay.create_table(meta)?;
         for row in self.base.scan(table)? {
             self.txn.overlay.insert(table, row)?;
@@ -873,6 +895,37 @@ mod tests {
             "ROLLBACK must not append WAL records"
         );
         assert!(base.scan("t").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn overlay_insert_keeps_nondefault_schema() {
+        let dir = temp_dir("shop-schema");
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut base = PersistentEngine::open(&dir).unwrap();
+        base.create_database_with_charset("shop", None, None)
+            .unwrap();
+        base.create_table(TableMeta {
+            name: "products".into(),
+            schema: "shop".into(),
+            columns: vec![
+                ColumnDef::new("id", "INT"),
+                ColumnDef::new("name", "VARCHAR(64)"),
+            ],
+            auto_increment_next: None,
+            ..Default::default()
+        })
+        .unwrap();
+        base.insert("shop.products", vec!["1".into(), "apple".into()])
+            .unwrap();
+        let mut txn = TransactionState::new();
+        {
+            let mut eng = OverlayEngine::new(&base, &mut txn);
+            eng.insert("shop.products", vec!["2".into(), "pear".into()])
+                .unwrap();
+        }
+        base.commit_transaction(&txn.pending).unwrap();
+        assert_eq!(base.scan("shop.products").unwrap().len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

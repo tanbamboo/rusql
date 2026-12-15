@@ -461,6 +461,9 @@ where
     session.host = hs.account_host.clone();
     if let Some(db) = hs.database.clone() {
         session.database = db;
+        session.database_selected = true;
+    } else {
+        session.database_selected = false;
     }
     session.process_list = Some(registry.clone());
     session.user_locks = user_locks;
@@ -923,6 +926,7 @@ where
     table_locks.release_all(session.id);
     if let Some(ref db) = updated.database {
         session.database = db.clone();
+        session.database_selected = true;
         seed_session_catalog(session, engine).await;
     }
     Ok(updated)
@@ -987,6 +991,7 @@ where
         return Ok(());
     }
     session.database = database.to_string();
+    session.database_selected = true;
     let ok = ok_packet_for_client(0, 0, client_caps);
     write_packets(stream, 1, &[ok]).await?;
     Ok(())
@@ -9854,7 +9859,7 @@ mod tests {
 
         match client.query("SELECT DATABASE()").await {
             QueryResponse::Rows { rows, .. } => {
-                assert_eq!(rows, vec![vec!["rusql".to_string()]]);
+                assert_eq!(rows, vec![vec!["".to_string()]]);
             }
             other => panic!("expected DATABASE() rows, got {other:?}"),
         }
@@ -10764,8 +10769,8 @@ mod tests {
         match client.query("SHOW CREATE TABLE m148_t").await {
             QueryResponse::Rows { rows, .. } => {
                 let ddl = rows[0][1].replace(' ', "");
-                assert!(ddl.contains("ENUM('a','b')"));
-                assert!(ddl.contains("SET('a','b','c')"));
+                assert!(ddl.contains("enum('a','b')"));
+                assert!(ddl.contains("set('a','b','c')"));
             }
             other => panic!("expected SHOW CREATE rows, got {other:?}"),
         }

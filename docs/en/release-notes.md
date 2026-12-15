@@ -6,7 +6,18 @@ What landed on `main` and how to verify it. For day-to-day usage see [user-guide
 
 ---
 
-## Latest: M201 UDF `.so` security skip (2026-11-09)
+## Latest: test prerelease 0.1.0-rc2 (2026-12-15)
+
+**What**: A developer-preview test tag, not a drop-in. `rusql-server --version` prints `0.1.0-rc2`. `SELECT VERSION()` stays `8.0.33-rusql`. The fundamental MySQL protocol checklist was rerun against MySQL 8.0.46: 89 match, 6 difference, 3 gap (was 58 / 12 / 28). Report: [fundamental-protocol-suite-2026-12-15-rc2.md](reports/fundamental-protocol-suite-2026-12-15-rc2.md).
+
+Still different on purpose: `VERSION()`, `USER()` host, `CONNECTION_ID()`, `SHOW DATABASES` (no invented `mysql`, `performance_schema`, or `sys`), and `NOW()` by about one second. Still open: `RANGE` window frames, UTF-8 display of `苹果` in result text, `SHOW INDEX` column layout, and parser text for errno 1064 (SQLSTATE is `42000`).
+
+```bash
+cargo test -p rusql-executor checklist_constraints
+python3 scripts/fundamental-protocol-suite.py
+```
+
+## Previous: M201 UDF `.so` security skip (2026-11-09)
 
 **What**: Native UDF shared libraries are **out of scope** (security). `CREATE FUNCTION … SONAME` / `CREATE AGGREGATE FUNCTION … SONAME` return errno **1064** and do not load a library. SQL stored functions (M63) stay. Not the plugin loader (M202). MySQL 8.0 compatibility is **not** complete. ADR: [adr-m201-udf-so.md](architecture/adr-m201-udf-so.md).
 

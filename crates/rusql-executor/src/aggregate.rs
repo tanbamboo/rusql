@@ -69,9 +69,15 @@ pub fn execute_group_by(
         })
         .collect();
 
+    let extras = having_aggregate_columns(select.having.as_ref(), &out_columns);
+    let mut filter_columns = out_columns.clone();
+    for (_, display) in &extras {
+        filter_columns.push(display.clone());
+    }
+
     let mut out_rows = Vec::with_capacity(groups.len());
     for (_key, group_rows) in groups {
-        let mut out_row = Vec::with_capacity(proj.len());
+        let mut out_row = Vec::with_capacity(proj.len() + extras.len());
         for item in &proj {
             match item {
                 ProjItem::GroupCol { col, .. } => {
@@ -83,12 +89,19 @@ pub fn execute_group_by(
                 }
             }
         }
+        for (func, _) in &extras {
+            out_row.push(compute_agg(func, &group_rows, table_columns)?);
+        }
         out_rows.push(out_row);
     }
 
     if let Some(having) = select.having.as_ref() {
-        let filter = parse_having(having, &out_columns)?;
-        out_rows = filter_rows(out_rows, &out_columns, &filter, &[])?;
+        let filter = parse_having(having, &filter_columns)?;
+        out_rows = filter_rows(out_rows, &filter_columns, &filter, &[])?;
+        let visible = out_columns.len();
+        for row in &mut out_rows {
+            row.truncate(visible);
+        }
     }
 
     Ok((out_columns, out_rows))
@@ -225,17 +238,23 @@ fn compute_agg(func: &AggFn, rows: &[Row], table_columns: &[String]) -> Result<S
         }
         AggFn::Sum(col) => {
             let idx = column_index(table_columns, col)?;
-            let mut sum: i64 = 0;
+            let mut sum = 0.0f64;
+            let mut scale = 0u32;
             let mut any = false;
             for r in rows {
                 if !r[idx].is_empty() {
                     sum += r[idx]
-                        .parse::<i64>()
+                        .parse::<f64>()
                         .map_err(|_| ExecError::Message(format!("SUM on non-numeric '{col}'")))?;
+                    scale = scale.max(decimal_scale(&r[idx]));
                     any = true;
                 }
             }
-            Ok(if any { sum.to_string() } else { sql_null() })
+            Ok(if any {
+                format_scaled(sum, scale)
+            } else {
+                sql_null()
+            })
         }
         AggFn::Min(col) => extremum(rows, table_columns, col, true),
         AggFn::Max(col) => extremum(rows, table_columns, col, false),
@@ -287,13 +306,106 @@ fn extremum(
 }
 
 fn compare_extremum(a: &str, b: &str, min: bool) -> bool {
-    if let (Ok(x), Ok(y)) = (a.parse::<i64>(), b.parse::<i64>()) {
+    if let (Ok(x), Ok(y)) = (a.parse::<f64>(), b.parse::<f64>()) {
         return if min { x < y } else { x > y };
     }
     if min {
         a < b
     } else {
         a > b
+    }
+}
+
+fn decimal_scale(text: &str) -> u32 {
+    text.split_once('.')
+        .map(|(_, frac)| frac.len() as u32)
+        .unwrap_or(0)
+}
+
+fn format_scaled(value: f64, scale: u32) -> String {
+    if scale == 0 {
+        if value.fract() == 0.0 && value.abs() < i64::MAX as f64 {
+            format!("{}", value as i64)
+        } else {
+            format!("{value}")
+        }
+    } else {
+        format!("{:.*}", scale as usize, value)
+    }
+}
+
+/// True when the select list contains `COUNT`/`SUM`/`MIN`/`MAX`/`AVG`.
+pub fn select_has_aggregate(select: &Select) -> bool {
+    select.projection.iter().any(|item| {
+        let expr = match item {
+            SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } => expr,
+            _ => return false,
+        };
+        let Expr::Function(func) = expr else {
+            return false;
+        };
+        func.over.is_none() && matches!(parse_agg_fn(expr), Ok(Some(_)))
+    })
+}
+
+/// One aggregate row for `SELECT COUNT(*)` / `SUM` without `GROUP BY`.
+/// An empty input still returns one row (`COUNT(*)` is `0`).
+pub fn execute_scalar_aggregate(
+    select: &Select,
+    table_columns: &[String],
+    rows: Vec<Row>,
+) -> Result<(Vec<String>, Vec<Row>), ExecError> {
+    let proj = parse_projection(select, table_columns, &[])?;
+    let out_columns: Vec<String> = proj
+        .iter()
+        .map(|item| match item {
+            ProjItem::Aggregate { func, alias } => {
+                alias.clone().unwrap_or_else(|| agg_display_name(func))
+            }
+            ProjItem::GroupCol { col, .. } => col.clone(),
+        })
+        .collect();
+    let mut out_row = Vec::with_capacity(proj.len());
+    for item in &proj {
+        match item {
+            ProjItem::Aggregate { func, .. } => {
+                out_row.push(compute_agg(func, &rows, table_columns)?);
+            }
+            ProjItem::GroupCol { .. } => {
+                return Err(ExecError::Message(
+                    "mixing columns and aggregates requires GROUP BY".into(),
+                ));
+            }
+        }
+    }
+    Ok((out_columns, vec![out_row]))
+}
+
+fn having_aggregate_columns(having: Option<&Expr>, visible: &[String]) -> Vec<(AggFn, String)> {
+    let Some(expr) = having else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    collect_having_aggs(expr, &mut found);
+    found.retain(|(_, display)| !visible.iter().any(|col| col.eq_ignore_ascii_case(display)));
+    found
+}
+
+fn collect_having_aggs(expr: &Expr, found: &mut Vec<(AggFn, String)>) {
+    if let Ok(Some(agg)) = parse_agg_fn(expr) {
+        if let Expr::Function(func) = expr {
+            found.push((agg, function_display(func)));
+            return;
+        }
+    }
+    match expr {
+        Expr::BinaryOp { left, right, .. } => {
+            collect_having_aggs(left, found);
+            collect_having_aggs(right, found);
+        }
+        Expr::Nested(inner) => collect_having_aggs(inner, found),
+        Expr::UnaryOp { expr, .. } => collect_having_aggs(expr, found),
+        _ => {}
     }
 }
 

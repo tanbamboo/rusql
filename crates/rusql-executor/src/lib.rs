@@ -79,7 +79,9 @@ pub use table_lock::{
     wait_statement_table_locks_blocking,
 };
 
-use crate::aggregate::{execute_group_by, select_has_group_by};
+use crate::aggregate::{
+    execute_group_by, execute_scalar_aggregate, select_has_aggregate, select_has_group_by,
+};
 use crate::expr::{coerce_last_insert_id, eval_expr, expr_output_name, last_insert_id_expr_arg};
 use crate::fk::{
     apply_assignments, check_delete, check_insert, check_update, foreign_key_from_constraint,
@@ -224,15 +226,22 @@ fn execute_one<E: StorageEngine>(
                     table_meta_from_create,
                 );
             }
-            let mut meta = table_meta_from_create(create, &session.database)?;
+            let mut meta = table_meta_from_create(create, session_schema(session))?;
             if let Some(pending) = rusql_sql::take_pending_range_partition() {
                 attach_pending_range_partition(&mut meta, &pending)?;
             }
             validate_foreign_keys(session, &meta)?;
             let unique_names = unique_constraint_names_from_create(create);
+            let table_key = table_storage_key(&meta.schema, &meta.name);
+            if create.if_not_exists
+                && (session.catalog.get_table(&table_key).is_some()
+                    || engine.table_names().iter().any(|name| name == &table_key))
+            {
+                let _ = rusql_sql::take_pending_functional_indexes();
+                return Ok(QueryResult::Ok { rows_affected: 0 });
+            }
             engine.create_table(meta.clone())?;
             session.catalog.create_table(meta.clone());
-            let table_key = table_storage_key(&meta.schema, &meta.name);
             info_schema::set_unique_constraints(&table_key, unique_names);
             for pending in rusql_sql::take_pending_functional_indexes() {
                 functional_index::create_pending_functional_index(engine, &table_key, &pending)?;
@@ -347,6 +356,25 @@ fn execute_one<E: StorageEngine>(
                     let db = object_name_to_string(name);
                     match engine.drop_database(&db) {
                         Ok(()) => {
+                            let table_keys: Vec<String> =
+                                session.catalog.table_names().cloned().collect();
+                            for key in table_keys {
+                                if session
+                                    .catalog
+                                    .get_table(&key)
+                                    .is_some_and(|meta| meta.schema == db)
+                                {
+                                    session.catalog.drop_table(&key);
+                                    info_schema::clear_unique_constraints(&key);
+                                }
+                            }
+                            let view_keys: Vec<String> =
+                                session.catalog.view_names().cloned().collect();
+                            for key in view_keys {
+                                if key == db || key.starts_with(&format!("{db}.")) {
+                                    session.catalog.drop_view(&key);
+                                }
+                            }
                             if session.database == db {
                                 session.database = CORE_DEFAULT_SCHEMA.into();
                             }
@@ -354,6 +382,22 @@ fn execute_one<E: StorageEngine>(
                         }
                         Err(_) if *if_exists => continue,
                         Err(e) => return Err(e.into()),
+                    }
+                }
+                return Ok(QueryResult::Ok {
+                    rows_affected: affected,
+                });
+            }
+            if *object_type == ObjectType::View {
+                let mut affected = 0u64;
+                for name in names {
+                    let view = resolve_object_storage_key(session, name)?;
+                    if session.catalog.drop_view(&view) {
+                        affected += 1;
+                    } else if *if_exists {
+                        continue;
+                    } else {
+                        return Err(ExecError::Message(format!("Unknown view '{view}'")));
                     }
                 }
                 return Ok(QueryResult::Ok {
@@ -569,6 +613,7 @@ fn execute_one<E: StorageEngine>(
                 return Err(ExecError::Storage(StorageError::database_not_found(&db)));
             }
             session.database = db;
+            session.database_selected = true;
             Ok(QueryResult::Ok { rows_affected: 0 })
         }
         Statement::ShowTables { .. } => {
@@ -582,11 +627,12 @@ fn execute_one<E: StorageEngine>(
             })
         }
         Statement::ShowDatabases { .. } => {
-            let rows: Vec<Row> = engine
-                .list_databases()
-                .into_iter()
-                .map(|d| vec![d])
-                .collect();
+            let mut names = engine.list_databases();
+            if !names.iter().any(|name| name == "information_schema") {
+                names.push("information_schema".into());
+            }
+            names.sort();
+            let rows: Vec<Row> = names.into_iter().map(|d| vec![d]).collect();
             Ok(QueryResult::Rows {
                 columns: vec!["Database".into()],
                 rows,
@@ -669,8 +715,9 @@ fn execute_one<E: StorageEngine>(
                             );
                         }
                         if session.catalog.is_view(&table) {
-                            return execute_view_query(
-                                engine, session, &table, order_by, offset, limit, privileges,
+                            let result = execute_view_query(engine, session, &table, privileges)?;
+                            return finish_view_select(
+                                engine, session, result, select, order_by, offset, limit,
                             );
                         }
                         if table == privileges::SHOW_GRANTS_VIRTUAL_TABLE {
@@ -728,14 +775,19 @@ fn execute_one<E: StorageEngine>(
                                 .map(|(_, v)| v.as_str());
                             return show_create_event::show_create_event(session, database, name);
                         }
-                        if table == info_schema::SHOW_INDEX_VIRTUAL_TABLE {
+                        if bare_object_name(&table) == info_schema::SHOW_INDEX_VIRTUAL_TABLE {
                             let table_name = extract_eq_predicate(select.selection.as_ref())
                                 .filter(|(col, _)| col == "__table__")
                                 .map(|(_, v)| v)
                                 .ok_or_else(|| {
                                     ExecError::Message("SHOW INDEX requires a table".into())
                                 })?;
-                            return info_schema::show_index_for_table(engine, session, &table_name);
+                            let qualified = if table_name.contains('.') {
+                                table_name
+                            } else {
+                                table_storage_key(session_schema(session), &table_name)
+                            };
+                            return info_schema::show_index_for_table(engine, session, &qualified);
                         }
                         if table == info_schema::PROCESSLIST_VIRTUAL_TABLE {
                             return info_schema::show_processlist(session);
@@ -986,11 +1038,16 @@ fn execute_one<E: StorageEngine>(
                                 None
                             };
                             let result = match kind {
-                                "tables" => info_schema::scan_information_schema_tables(
-                                    engine,
-                                    session,
-                                    &session.database,
-                                ),
+                                "tables" => {
+                                    let scanned = info_schema::scan_information_schema_tables(
+                                        engine,
+                                        session,
+                                        session_schema(session),
+                                    );
+                                    return finish_information_schema_select(
+                                        session, scanned, select, order_by, offset, limit,
+                                    );
+                                }
                                 "columns" => {
                                     let scanned = info_schema::scan_information_schema_columns(
                                         engine,
@@ -1001,7 +1058,13 @@ fn execute_one<E: StorageEngine>(
                                         session, scanned, select, order_by, offset, limit,
                                     );
                                 }
-                                "schemata" => info_schema::scan_information_schema_schemata(engine),
+                                "schemata" => {
+                                    let scanned =
+                                        info_schema::scan_information_schema_schemata(engine);
+                                    return finish_information_schema_select(
+                                        session, scanned, select, order_by, offset, limit,
+                                    );
+                                }
                                 "statistics" => info_schema::scan_information_schema_statistics(
                                     engine, session,
                                 )?,
@@ -1055,7 +1118,7 @@ fn execute_one<E: StorageEngine>(
                         let wildcard_columns =
                             select_star_columns(table_meta.as_ref(), &table_columns);
                         let table_collations = table_column_collations(session, &table);
-                        if select_has_group_by(select) {
+                        if select_has_group_by(select) || select_has_aggregate(select) {
                             let rows = match parse_where_with_subqueries(select.selection.as_ref())?
                             {
                                 None => partition_range::scan_table_rows(
@@ -1091,7 +1154,11 @@ fn execute_one<E: StorageEngine>(
                                     )?;
                                 }
                             }
-                            let (columns, rows) = execute_group_by(select, &table_columns, rows)?;
+                            let (columns, rows) = if select_has_group_by(select) {
+                                execute_group_by(select, &table_columns, rows)?
+                            } else {
+                                execute_scalar_aggregate(select, &table_columns, rows)?
+                            };
                             let rows = apply_select_distinct(select, rows)?;
                             let out_collations =
                                 collations_for_output_columns(table_meta.as_ref(), &columns);
@@ -1249,7 +1316,12 @@ fn execute_one<E: StorageEngine>(
                                 }
                             }
                         };
-                        let rows = materialize_table_rows(table_meta.as_ref(), session, rows)?;
+                        let mut rows = materialize_table_rows(table_meta.as_ref(), session, rows)?;
+                        let source_order =
+                            try_resolve_order_by(order_by, &table_columns, &table_collations)?;
+                        if let Some(keys) = &source_order {
+                            rows = apply_order_by(rows, keys);
+                        }
                         if select_lock == row_lock::SelectLockMode::ForUpdate {
                             if let Some(ref meta) = table_meta {
                                 row_lock::acquire_for_update_scan(
@@ -1276,7 +1348,11 @@ fn execute_one<E: StorageEngine>(
                             session,
                             rows,
                             &columns,
-                            order_by,
+                            if source_order.is_some() {
+                                None
+                            } else {
+                                order_by
+                            },
                             offset,
                             limit,
                             &out_collations,
@@ -2502,13 +2578,27 @@ pub(crate) fn resolve_object_storage_key(
 ) -> Result<String, ExecError> {
     let parts: Vec<_> = name.0.iter().map(|i| i.value.as_str()).collect();
     match parts.as_slice() {
-        [table] => Ok(table_storage_key(&session.database, table)),
+        [table] => Ok(table_storage_key(session_schema(session), table)),
         [schema, table] => Ok(table_storage_key(schema, table)),
         other => Err(ExecError::Message(format!(
             "unsupported table name: {}",
             other.join(".")
         ))),
     }
+}
+
+/// Schema used for unqualified names. An empty session database (no `USE` yet)
+/// still stores objects in the built-in `rusql` schema.
+fn session_schema(session: &Session) -> &str {
+    if session.database.is_empty() {
+        CORE_DEFAULT_SCHEMA
+    } else {
+        session.database.as_str()
+    }
+}
+
+fn bare_object_name(key: &str) -> &str {
+    key.rsplit('.').next().unwrap_or(key)
 }
 
 fn use_database_name(use_expr: &Use) -> Result<String, ExecError> {
@@ -2744,6 +2834,7 @@ fn execute_insert<E: StorageEngine>(
     for values in value_rows {
         let (mut row, bumped, generated) =
             expand_insert_row(session, &meta, &insert.columns, values, next_ai)?;
+        reject_unique_conflicts(engine, &table, &meta, &row)?;
         if let Some(n) = bumped {
             next_ai = Some(n);
         }
@@ -2902,7 +2993,10 @@ fn duplicate_pk_error(meta: &TableMeta, row: &Row, pk_names: &[String]) -> ExecE
         .join("-");
     ExecError::Mysql {
         code: 1062,
-        message: rusql_i18n::messages::sql_duplicate_entry(&value, "PRIMARY"),
+        message: rusql_i18n::messages::sql_duplicate_entry(
+            &value,
+            &format!("{}.PRIMARY", meta.name),
+        ),
     }
 }
 
@@ -3165,7 +3259,122 @@ fn expand_insert_row(
             }
         }
     }
+    for (i, col) in meta.columns.iter().enumerate() {
+        if is_json_column(&col.data_type) && !row[i].is_empty() {
+            if let Some(normalized) = mysql_json_text(&row[i]) {
+                row[i] = normalized;
+            }
+        }
+        if col.auto_increment || col.is_virtual_generated() || col.nullable {
+            continue;
+        }
+        if row[i].is_empty() {
+            return Err(ExecError::Mysql {
+                code: 1048,
+                message: rusql_i18n::messages::sql_column_cannot_be_null(&col.name),
+            });
+        }
+    }
     Ok((row, bumped, generated_id))
+}
+
+fn is_json_column(data_type: &str) -> bool {
+    data_type.trim().eq_ignore_ascii_case("json")
+}
+
+fn mysql_json_text(text: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    Some(format_mysql_json(&value))
+}
+
+fn format_mysql_json(value: &serde_json::Value) -> String {
+    match value {
+        serde_json::Value::Null => "null".into(),
+        serde_json::Value::Bool(flag) => flag.to_string(),
+        serde_json::Value::Number(number) => number.to_string(),
+        serde_json::Value::String(text) => {
+            serde_json::to_string(text).unwrap_or_else(|_| "\"\"".into())
+        }
+        serde_json::Value::Array(items) => {
+            let parts: Vec<String> = items.iter().map(format_mysql_json).collect();
+            format!("[{}]", parts.join(", "))
+        }
+        serde_json::Value::Object(map) => {
+            let parts: Vec<String> = map
+                .iter()
+                .map(|(key, child)| {
+                    let name = serde_json::to_string(key).unwrap_or_else(|_| "\"\"".into());
+                    format!("{name}: {}", format_mysql_json(child))
+                })
+                .collect();
+            format!("{{{}}}", parts.join(", "))
+        }
+    }
+}
+
+fn reject_unique_conflicts<E: StorageEngine>(
+    engine: &E,
+    table: &str,
+    meta: &TableMeta,
+    row: &Row,
+) -> Result<(), ExecError> {
+    let names = info_schema::unique_constraint_names(table);
+    if names.is_empty() {
+        return Ok(());
+    }
+    let indexes = engine.index_metas();
+    let existing = engine.scan(table)?;
+    for name in names {
+        let cols = indexes
+            .iter()
+            .find(|idx| idx.table == table && idx.name.eq_ignore_ascii_case(&name))
+            .map(|idx| idx.columns.clone())
+            .or_else(|| {
+                meta.columns
+                    .iter()
+                    .find(|col| col.name.eq_ignore_ascii_case(&name))
+                    .map(|col| vec![col.name.clone()])
+            })
+            .unwrap_or_default();
+        if cols.is_empty() {
+            continue;
+        }
+        let idxs: Vec<usize> = cols
+            .iter()
+            .filter_map(|col| {
+                meta.columns
+                    .iter()
+                    .position(|candidate| candidate.name.eq_ignore_ascii_case(col))
+            })
+            .collect();
+        if idxs.len() != cols.len() {
+            continue;
+        }
+        if idxs
+            .iter()
+            .any(|&idx| row.get(idx).map(|value| value.is_empty()).unwrap_or(true))
+        {
+            continue;
+        }
+        let duplicated = existing
+            .iter()
+            .any(|old| idxs.iter().all(|&idx| old.get(idx) == row.get(idx)));
+        if duplicated {
+            let value = idxs
+                .iter()
+                .map(|&idx| row.get(idx).cloned().unwrap_or_default())
+                .collect::<Vec<_>>()
+                .join("-");
+            return Err(ExecError::Mysql {
+                code: 1062,
+                message: rusql_i18n::messages::sql_duplicate_entry(
+                    &value,
+                    &format!("{}.{}", meta.name, name),
+                ),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Stored representation of SQL NULL in heap rows (empty string).
@@ -3199,11 +3408,15 @@ fn execute_derived_select<E: StorageEngine>(
     limit: Option<usize>,
 ) -> Result<QueryResult, ExecError> {
     let (table_columns, mut rows) = select_from_subquery(engine, session, subquery.clone())?;
-    if select_has_group_by(select) {
+    if select_has_group_by(select) || select_has_aggregate(select) {
         if let Some(filter) = parse_where_with_subqueries(select.selection.as_ref())? {
             rows = filter_inline_rows(engine, session, rows, &table_columns, &filter, &[], None)?;
         }
-        let (columns, rows) = execute_group_by(select, &table_columns, rows)?;
+        let (columns, rows) = if select_has_group_by(select) {
+            execute_group_by(select, &table_columns, rows)?
+        } else {
+            execute_scalar_aggregate(select, &table_columns, rows)?
+        };
         let rows = apply_select_distinct(select, rows)?;
         let rows = finish_row_set(session, rows, &columns, order_by, offset, limit, &[])?;
         return Ok(QueryResult::Rows { columns, rows });
@@ -3570,6 +3783,44 @@ fn resolve_order_by(
     Ok(keys)
 }
 
+/// Sort by source-table columns before projection when every ORDER BY key is one
+/// of those columns. Returns `None` when a key is an output alias instead.
+fn try_resolve_order_by(
+    order_by: Option<&OrderBy>,
+    columns: &[String],
+    column_collations: &[Collation],
+) -> Result<Option<Vec<SortKey>>, ExecError> {
+    let Some(order_by) = order_by else {
+        return Ok(None);
+    };
+    if order_by.exprs.is_empty() {
+        return Ok(None);
+    }
+    let mut keys = Vec::with_capacity(order_by.exprs.len());
+    for ob in &order_by.exprs {
+        if ob.nulls_first.is_some() {
+            return Err(ExecError::Message(
+                "NULLS FIRST/LAST in ORDER BY not supported".into(),
+            ));
+        }
+        let Ok(col) = expr_column_name(&ob.expr) else {
+            return Ok(None);
+        };
+        let Some(idx) = columns.iter().position(|c| c.eq_ignore_ascii_case(&col)) else {
+            return Ok(None);
+        };
+        keys.push(SortKey {
+            col_idx: idx,
+            ascending: ob.asc.unwrap_or(true),
+            collation: column_collations
+                .get(idx)
+                .copied()
+                .unwrap_or(DEFAULT_COLLATION),
+        });
+    }
+    Ok(Some(keys))
+}
+
 fn apply_order_by(mut rows: Vec<Row>, keys: &[SortKey]) -> Vec<Row> {
     if keys.is_empty() {
         return rows;
@@ -3663,9 +3914,6 @@ fn execute_view_query<E: StorageEngine>(
     engine: &mut E,
     session: &mut Session,
     view_name: &str,
-    order_by: Option<&OrderBy>,
-    offset: Option<usize>,
-    limit: Option<usize>,
     privileges: &PrivilegeStore,
 ) -> Result<QueryResult, ExecError> {
     let view = session
@@ -3683,13 +3931,54 @@ fn execute_view_query<E: StorageEngine>(
             "view definition must be a SELECT query".into(),
         ));
     };
-    let result = execute_one(
+    execute_one(
         engine,
         session,
         &Plan::Statement(Statement::Query(view_query)),
         privileges,
+    )
+}
+
+fn finish_view_select<E: StorageEngine>(
+    engine: &mut E,
+    session: &mut Session,
+    result: QueryResult,
+    outer: &sqlparser::ast::Select,
+    order_by: Option<&OrderBy>,
+    offset: Option<usize>,
+    limit: Option<usize>,
+) -> Result<QueryResult, ExecError> {
+    let QueryResult::Rows { columns, mut rows } = result else {
+        return Ok(result);
+    };
+    if let Some(filter) = parse_where_with_subqueries(outer.selection.as_ref())? {
+        rows = filter_inline_rows(engine, session, rows, &columns, &filter, &[], None)?;
+    }
+    let source_order = try_resolve_order_by(order_by, &columns, &[])?;
+    if let Some(keys) = &source_order {
+        rows = apply_order_by(rows, keys);
+    }
+    let wildcard = columns.clone();
+    let (out_columns, rows) =
+        eval_or_project_select(engine, session, outer, columns, &wildcard, rows)?;
+    let rows = apply_select_distinct(outer, rows)?;
+    let rows = finish_row_set(
+        session,
+        rows,
+        &out_columns,
+        if source_order.is_some() {
+            None
+        } else {
+            order_by
+        },
+        offset,
+        limit,
+        &[],
     )?;
-    finish_rows_query(session, result, order_by, offset, limit)
+    Ok(QueryResult::Rows {
+        columns: out_columns,
+        rows,
+    })
 }
 
 fn apply_pagination(rows: Vec<Row>, offset: Option<usize>, limit: Option<usize>) -> Vec<Row> {
@@ -3762,7 +4051,7 @@ mod tests {
                 assert_eq!(rows[0][2], "NO");
                 assert_eq!(rows[0][3], "PRI");
                 assert_eq!(rows[1][2], "NO");
-                assert_eq!(rows[1][3], "");
+                assert_eq!(rows[1][3], rusql_core::DISPLAY_EMPTY);
             }
             _ => panic!("expected rows"),
         }
@@ -3777,6 +4066,210 @@ mod tests {
             }
             _ => panic!("expected rows"),
         }
+    }
+
+    #[test]
+    fn checklist_constraints_aggregates_order_and_views() {
+        let mut session = Session::new(1, "root");
+        let mut exec = heap_executor();
+        let exec_sql = |exec: &mut Executor<HeapEngine>, session: &mut Session, sql: &str| {
+            let plans = plan(session, parse(sql).unwrap());
+            exec.execute(session, &plans, None)
+        };
+        exec_sql(
+            &mut exec,
+            &mut session,
+            "CREATE TABLE products (id INT PRIMARY KEY, name VARCHAR(64) NOT NULL, price DECIMAL(10,2) NOT NULL, category VARCHAR(32) NOT NULL DEFAULT 'misc')",
+        )
+        .unwrap();
+        exec_sql(
+            &mut exec,
+            &mut session,
+            "INSERT INTO products (id, name, price) VALUES (1, 'apple', 1.50)",
+        )
+        .unwrap();
+        match exec_sql(
+            &mut exec,
+            &mut session,
+            "INSERT INTO products (id, name, price) VALUES (5, NULL, 1.00)",
+        ) {
+            Err(ExecError::Mysql { code: 1048, .. }) => {}
+            other => panic!("expected errno 1048, got {other:?}"),
+        }
+        exec_sql(
+            &mut exec,
+            &mut session,
+            "CREATE TABLE IF NOT EXISTS products (id INT PRIMARY KEY, name VARCHAR(64) NOT NULL)",
+        )
+        .unwrap();
+        exec_sql(
+            &mut exec,
+            &mut session,
+            "CREATE TABLE codes (id INT PRIMARY KEY, code VARCHAR(8) UNIQUE)",
+        )
+        .unwrap();
+        exec_sql(&mut exec, &mut session, "INSERT INTO codes VALUES (1, 'A')").unwrap();
+        match exec_sql(&mut exec, &mut session, "INSERT INTO codes VALUES (2, 'A')") {
+            Err(ExecError::Mysql { code: 1062, .. }) => {}
+            other => panic!("expected errno 1062, got {other:?}"),
+        }
+        exec_sql(
+            &mut exec,
+            &mut session,
+            "CREATE TABLE empty_t (id INT PRIMARY KEY)",
+        )
+        .unwrap();
+        match exec_sql(&mut exec, &mut session, "SELECT COUNT(*) AS n FROM empty_t")
+            .unwrap()
+            .remove(0)
+        {
+            QueryResult::Rows { rows, .. } => assert_eq!(rows, vec![vec!["0".to_string()]]),
+            other => panic!("expected a zero count, got {other:?}"),
+        }
+        match exec_sql(
+            &mut exec,
+            &mut session,
+            "SELECT name FROM products ORDER BY price",
+        )
+        .unwrap()
+        .remove(0)
+        {
+            QueryResult::Rows { columns, rows } => {
+                assert_eq!(columns, vec!["name".to_string()]);
+                assert_eq!(rows, vec![vec!["apple".to_string()]]);
+            }
+            other => panic!("expected ordered name, got {other:?}"),
+        }
+        match exec_sql(
+            &mut exec,
+            &mut session,
+            "SELECT name, price * 2 AS doubled FROM products WHERE id = 1",
+        )
+        .unwrap()
+        .remove(0)
+        {
+            QueryResult::Rows { rows, .. } => assert_eq!(rows[0][1], "3.00"),
+            other => panic!("expected decimal product, got {other:?}"),
+        }
+        exec_sql(
+            &mut exec,
+            &mut session,
+            "INSERT INTO products (id, name, price, category) VALUES (2, 'pear', 3.25, 'fruit')",
+        )
+        .unwrap();
+        exec_sql(
+            &mut exec,
+            &mut session,
+            "CREATE VIEW fruit AS SELECT id, name FROM products WHERE category = 'fruit'",
+        )
+        .unwrap();
+        match exec_sql(&mut exec, &mut session, "SELECT name FROM fruit")
+            .unwrap()
+            .remove(0)
+        {
+            QueryResult::Rows { columns, rows } => {
+                assert_eq!(columns, vec!["name".to_string()]);
+                assert_eq!(rows, vec![vec!["pear".to_string()]]);
+            }
+            other => panic!("expected view projection, got {other:?}"),
+        }
+        exec_sql(&mut exec, &mut session, "DROP VIEW fruit").unwrap();
+        exec_sql(
+            &mut exec,
+            &mut session,
+            "ALTER TABLE products ADD COLUMN active TINYINT NOT NULL DEFAULT 1",
+        )
+        .unwrap();
+        match exec_sql(
+            &mut exec,
+            &mut session,
+            "SELECT active FROM products WHERE id = 1",
+        )
+        .unwrap()
+        .remove(0)
+        {
+            QueryResult::Rows { rows, .. } => assert_eq!(rows, vec![vec!["1".to_string()]]),
+            other => panic!("expected default backfill, got {other:?}"),
+        }
+        match exec_sql(
+            &mut exec,
+            &mut session,
+            "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'rusql' AND TABLE_NAME = 'products'",
+        )
+        .unwrap()
+        .remove(0)
+        {
+            QueryResult::Rows { columns, rows } => {
+                assert_eq!(columns, vec!["TABLE_NAME".to_string()]);
+                assert_eq!(rows, vec![vec!["products".to_string()]]);
+            }
+            other => panic!("expected projected tables, got {other:?}"),
+        }
+        match exec_sql(
+            &mut exec,
+            &mut session,
+            "SELECT SUM(price) AS total, MIN(price) AS lo, MAX(price) AS hi FROM products",
+        )
+        .unwrap()
+        .remove(0)
+        {
+            QueryResult::Rows { rows, .. } => {
+                assert_eq!(
+                    rows,
+                    vec![vec![
+                        "4.75".to_string(),
+                        "1.50".to_string(),
+                        "3.25".to_string()
+                    ]]
+                );
+            }
+            other => panic!("expected decimal aggregates, got {other:?}"),
+        }
+        match exec_sql(
+            &mut exec,
+            &mut session,
+            "SELECT category FROM products GROUP BY category HAVING COUNT(*) >= 1",
+        )
+        .unwrap()
+        .remove(0)
+        {
+            QueryResult::Rows { columns, rows } => {
+                assert_eq!(columns, vec!["category".to_string()]);
+                assert!(!rows.is_empty());
+            }
+            other => panic!("expected having count, got {other:?}"),
+        }
+        exec_sql(
+            &mut exec,
+            &mut session,
+            "CREATE TABLE docs (id INT PRIMARY KEY, payload JSON)",
+        )
+        .unwrap();
+        exec_sql(
+            &mut exec,
+            &mut session,
+            "INSERT INTO docs (id, payload) VALUES (1, '{\"a\":1}')",
+        )
+        .unwrap();
+        match exec_sql(&mut exec, &mut session, "SELECT payload FROM docs")
+            .unwrap()
+            .remove(0)
+        {
+            QueryResult::Rows { rows, .. } => assert_eq!(rows[0][0], "{\"a\": 1}"),
+            other => panic!("expected spaced json, got {other:?}"),
+        }
+        match exec_sql(&mut exec, &mut session, "SHOW INDEX FROM products")
+            .unwrap()
+            .remove(0)
+        {
+            QueryResult::Rows { rows, .. } => assert!(!rows.is_empty()),
+            other => panic!("expected show index, got {other:?}"),
+        }
+        exec_sql(&mut exec, &mut session, "CREATE DATABASE shop").unwrap();
+        exec_sql(&mut exec, &mut session, "USE shop").unwrap();
+        exec_sql(&mut exec, &mut session, "CREATE TABLE t (id INT)").unwrap();
+        exec_sql(&mut exec, &mut session, "DROP DATABASE shop").unwrap();
+        assert!(exec_sql(&mut exec, &mut session, "USE shop").is_err());
     }
 
     #[test]
@@ -5165,7 +5658,7 @@ mod tests {
         match &show[0] {
             QueryResult::Rows { rows, .. } => {
                 let ddl = rows[0][1].replace(' ', "");
-                assert!(ddl.contains("ENUM('a','b')"));
+                assert!(ddl.contains("enum('a','b')"));
             }
             _ => panic!("expected SHOW CREATE"),
         }
@@ -5499,15 +5992,11 @@ mod tests {
             _ => panic!("expected rows"),
         }
 
-        // Non-empty database cannot be dropped.
-        let plans = plan(&session, parse("DROP DATABASE app_db").unwrap());
-        assert!(exec.execute(&mut session, &plans, None).is_err());
-
-        let plans = plan(&session, parse("DROP TABLE t").unwrap());
-        exec.execute(&mut session, &plans, None).unwrap();
         let plans = plan(&session, parse("DROP DATABASE app_db").unwrap());
         exec.execute(&mut session, &plans, None).unwrap();
         assert_eq!(session.database, "rusql");
+        let plans = plan(&session, parse("DROP DATABASE app_db").unwrap());
+        assert!(exec.execute(&mut session, &plans, None).is_err());
     }
 
     #[test]

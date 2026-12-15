@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Last updated | 2026-12-15 |
-| Branch | `main` |
-| Next step | Developer preview is the deliverable (`v0.1.0-preview`). Open queue is M202–M210 only (9 issues). Next sequenced product issue is M202 ([#355](https://github.com/tanbamboo/rusql/issues/355)) — already `agent-ready` + `needs-human`. Do not mass-label later Phase Z. Path: [public-release-roadmap.md](docs/en/specs/public-release-roadmap.md). Ultimate MySQL 8.0 goal is **not** complete until M209+M210. |
+| Branch | `cursor/checklist-bugfixes-rc2-b752` |
+| Next step | Test prerelease `v0.1.0-rc2` is cut from the checklist fixes. Fundamental suite vs MySQL 8.0.46: 89 match, 6 difference, 3 gap. Report: [fundamental-protocol-suite-2026-12-15-rc2.md](docs/en/reports/fundamental-protocol-suite-2026-12-15-rc2.md). Remaining gaps: RANGE frames, UTF-8 display of `苹果`, SHOW INDEX layout. Accepted differences: VERSION `8.0.33-rusql`, USER host, CONNECTION_ID, SHOW DATABASES system schemas, NOW() by one second. Product queue is still M202–M210. Ultimate MySQL 8.0 goal is **not** complete. |
 
 ## Ultimate goal
 

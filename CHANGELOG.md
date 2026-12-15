@@ -7,6 +7,28 @@ User-friendly summaries and verification steps: [docs/en/release-notes.md](docs/
 
 ## [Unreleased]
 
+## [0.1.0-rc2] - 2026-12-15
+
+Test prerelease. Not a MySQL 8.0 drop-in. `rusql-server --version` prints `0.1.0-rc2`. `VERSION()` stays `8.0.33-rusql`.
+
+### Fixed
+
+- Audit and client-delimiter scans no longer panic when a multibyte character crosses a keyword boundary (`苹果`).
+- `NOT NULL` rejects NULL with errno 1048. `UNIQUE` rejects a duplicate with errno 1062. Duplicate-key SQLSTATE is `23000`.
+- `BEGIN` keeps the current database, so `INSERT` after `BEGIN` on `shop` no longer reports an unknown database.
+- `SELECT COUNT(*)` on an empty table returns one row `0`. `SUM`, `MIN`, and `MAX` run without `GROUP BY`, including decimal values. `HAVING COUNT(*)` works when `COUNT(*)` is not in the select list.
+- `ORDER BY` can use a source column that is not in the select list. `price * 2` uses decimal scale (`1.50 * 2` is `3.00`).
+- `CREATE TABLE IF NOT EXISTS` on an existing table succeeds. `ALTER TABLE ... ADD COLUMN ... DEFAULT` fills existing rows. `DROP VIEW` and `DROP DATABASE` drop the view or the database and its tables.
+- `SHOW INDEX` is served for the current schema. `information_schema.TABLES` and `SCHEMATA` honor the select list and `WHERE`. A view's outer select list is projected.
+- `DATABASE()` is NULL before `USE`. `SHOW DATABASES` includes `information_schema`. Errno SQLSTATE follows MySQL for 1062 (`23000`), 1146 (`42S02`), and 1064 (`42000`).
+- `SHOW CREATE TABLE` uses MySQL's lowercase types, `PRIMARY KEY` clause, `DEFAULT NULL`, and `ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci`. JSON values gain a space after `:` and `,`.
+
+### Changed
+
+- Workspace version is `0.1.0-rc2`. The fundamental checklist rerun is [fundamental-protocol-suite-2026-12-15-rc2.md](docs/en/reports/fundamental-protocol-suite-2026-12-15-rc2.md) (89 match, 6 difference, 3 gap against MySQL 8.0.46). The first run stays at [fundamental-protocol-suite-2026-12-15.md](docs/en/reports/fundamental-protocol-suite-2026-12-15.md) (58 match, 12 difference, 28 gap).
+
+## Notes recorded before 0.1.0-rc2
+
 ### Added
 
 - **M201** — Native UDF `.so` is an explicit **out of scope** security skip (M188 pattern). `CREATE FUNCTION … SONAME` and `CREATE AGGREGATE FUNCTION … SONAME` are a documented parser reject (errno **1064**); rusql does not `dlopen` user shared libraries. SQL stored functions (M63) unchanged. Not the plugin loader (M202). Does not complete MySQL 8.0. ADR: [adr-m201-udf-so.md](docs/en/architecture/adr-m201-udf-so.md). Same wording in the compatibility report (en + zh-CN) and `tests/mysql-test/SKIPS.md`. Test: `cargo test -p rusql-sql udf_soname_rejected` (#354).
@@ -245,5 +267,6 @@ Milestone batch through M9 on `main` (pre-semver tagging; version tracks first p
 
 - Issue loop and PR template require user-guide updates per milestone.
 
-[Unreleased]: https://github.com/tanbamboo/rusql/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/tanbamboo/rusql/compare/v0.1.0-rc2...HEAD
+[0.1.0-rc2]: https://github.com/tanbamboo/rusql/compare/v0.1.0...v0.1.0-rc2
 [0.1.0]: https://github.com/tanbamboo/rusql/releases/tag/v0.1.0

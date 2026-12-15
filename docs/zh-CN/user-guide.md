@@ -10,6 +10,8 @@
 
 完整矩阵（可用、桩实现、缺失，以及何时可以尝试 rusql）：[rusql 与 MySQL 测试报告](reports/rusql-vs-mysql.md)。
 
+测试预发布 **0.1.0-rc2**（不是即插即用）：`rusql-server --version` 打印 `0.1.0-rc2`，`SELECT VERSION()` 仍是 `8.0.33-rusql`。基础协议清单复测见 [fundamental-protocol-suite-2026-12-15-rc2.md](reports/fundamental-protocol-suite-2026-12-15-rc2.md)。`USE` 或握手选定数据库之前，`DATABASE()` 为 NULL。`BEGIN` 保持当前库。`NOT NULL`、`UNIQUE`、`CREATE TABLE IF NOT EXISTS`、`DROP VIEW` 和 `DROP DATABASE` 在这些用例上返回与 MySQL 相同的 errno。`SUM` / `MIN` / `MAX`，以及空表上的 `COUNT(*)`，会返回一行。`ORDER BY` 可以使用不在选择列表中的源列。这次复测仍留下的缺口：`RANGE` 窗口帧、`苹果` 的 UTF-8 结果文本，以及 `SHOW INDEX` 的列布局。`NOW()` 可能相差一秒。`SHOW DATABASES` 列出 `information_schema`、`rusql` 和你创建的库，不会编造 `mysql`、`performance_schema` 或 `sys`。
+
 ## 前置条件
 
 - Rust 1.75+（[rustup](https://rustup.rs)）

@@ -171,7 +171,7 @@ pub fn describe_table(meta: &TableMeta) -> QueryResult {
                 if c.primary_key {
                     "PRI".into()
                 } else {
-                    "".into()
+                    rusql_core::DISPLAY_EMPTY.into()
                 },
                 c.default
                     .as_ref()
@@ -180,7 +180,7 @@ pub fn describe_table(meta: &TableMeta) -> QueryResult {
                 if c.auto_increment {
                     "auto_increment".into()
                 } else {
-                    "".into()
+                    rusql_core::DISPLAY_EMPTY.into()
                 },
             ]
         })
@@ -239,8 +239,8 @@ pub fn show_create_table(meta: &TableMeta) -> QueryResult {
             if c.invisible {
                 def.push_str(" INVISIBLE");
             }
-            if c.primary_key {
-                def.push_str(" PRIMARY KEY");
+            if c.nullable && c.default.is_none() && c.virtual_generated.is_none() {
+                def.push_str(" DEFAULT NULL");
             }
             if let Some(checks) = checks_by_column.get(c.name.as_str()) {
                 for chk in checks {
@@ -253,6 +253,15 @@ pub fn show_create_table(meta: &TableMeta) -> QueryResult {
         })
         .collect();
     let mut parts = col_defs;
+    let pk_cols: Vec<String> = meta
+        .columns
+        .iter()
+        .filter(|col| col.primary_key)
+        .map(|col| format!("`{}`", col.name))
+        .collect();
+    if !pk_cols.is_empty() {
+        parts.push(format!("PRIMARY KEY ({})", pk_cols.join(", ")));
+    }
     for chk in table_checks {
         let mut piece = String::new();
         if let Some(n) = &chk.name {
@@ -263,7 +272,11 @@ pub fn show_create_table(meta: &TableMeta) -> QueryResult {
         piece.push(')');
         parts.push(piece);
     }
-    let mut ddl = format!("CREATE TABLE `{}` ({})", meta.name, parts.join(", "));
+    let mut ddl = format!(
+        "CREATE TABLE `{}` (\n  {}\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
+        meta.name,
+        parts.join(",\n  ")
+    );
     if let Some(rp) = &meta.range_partition {
         ddl.push_str(" PARTITION BY RANGE (");
         ddl.push_str(&rp.key_column);
@@ -1751,7 +1764,7 @@ mod tests {
                 assert_eq!(rows[0][2], "NO");
                 assert_eq!(rows[0][3], "PRI");
                 assert_eq!(rows[1][2], "NO");
-                assert_eq!(rows[1][3], "");
+                assert_eq!(rows[1][3], rusql_core::DISPLAY_EMPTY);
             }
             _ => panic!("expected rows"),
         }
@@ -1777,8 +1790,9 @@ mod tests {
                 );
                 assert_eq!(rows[0][0], "t");
                 assert!(rows[0][1].contains("CREATE TABLE `t`"));
-                assert!(rows[0][1].contains("`id` INT"));
-                assert!(rows[0][1].contains("`name` VARCHAR(32)"));
+                assert!(rows[0][1].contains("`id` int"));
+                assert!(rows[0][1].contains("`name` varchar(32)"));
+                assert!(rows[0][1].contains("ENGINE=InnoDB"));
             }
             _ => panic!("expected rows"),
         }

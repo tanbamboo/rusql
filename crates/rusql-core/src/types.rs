@@ -39,7 +39,7 @@ pub fn column_type_show_create(data_type: &str) -> String {
     let open = trimmed.find('(').unwrap_or(trimmed.len());
     format!(
         "{}{}",
-        trimmed[..open].to_ascii_uppercase(),
+        trimmed[..open].to_ascii_lowercase(),
         &trimmed[open..]
     )
 }
