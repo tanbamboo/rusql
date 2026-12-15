@@ -14,6 +14,12 @@ Format:
 
 ---
 
+## 2026-12-15 — commit before the local rust job is green
+
+**Failure pattern**: `ec37852` was pushed after crate-filtered tests. GitHub `cargo test` then failed `info_schema_schemata_and_statistics` because `SCHEMATA` lists `mysql` before `rusql`.
+**Fix**: Before `git commit` or `git push`, run the CI rust job locally: `cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test`, `cargo build --release`. A filtered `cargo test -p` does not replace `cargo test`. Fix the failure locally and rerun it before committing.
+**Files**: `.cursor/rules/core.mdc`, `.cursor/rules/issue-loop.mdc`, `AGENTS.md`, `docs/zh-CN/AGENTS.md`, `profiles/rust/guides.md`
+
 ## 2026-10-28 — mysql-diff CI client package missing on ubuntu-latest
 
 **Failure pattern**: `ubuntu-latest` moved to Ubuntu 26.04 (resolute). `apt-get install mysql-client-core-8.0` exits 100 (`no installation candidate`) before mysql-diff or protocol smoke runs, so a green feature still cannot merge.

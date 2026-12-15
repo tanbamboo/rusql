@@ -373,25 +373,30 @@ mod tests {
             .unwrap_or(false)
     }
 
-    fn mysql_ssl(port: u16, mode: &str) -> std::process::Output {
+    async fn mysql_ssl(port: u16, mode: &str) -> std::process::Output {
         let port = port.to_string();
-        let mode_arg = format!("--ssl-mode={mode}");
-        std::process::Command::new("mysql")
-            .args([
-                "-h",
-                "127.0.0.1",
-                "-P",
-                &port,
-                "-u",
-                "root",
-                "--protocol=TCP",
-                &mode_arg,
-                "--connect-timeout=5",
-                "-e",
-                "SELECT 1",
-            ])
-            .output()
-            .expect("spawn mysql")
+        let mode = mode.to_string();
+        tokio::task::spawn_blocking(move || {
+            let mode_arg = format!("--ssl-mode={mode}");
+            std::process::Command::new("mysql")
+                .args([
+                    "-h",
+                    "127.0.0.1",
+                    "-P",
+                    &port,
+                    "-u",
+                    "root",
+                    "--protocol=TCP",
+                    &mode_arg,
+                    "--connect-timeout=5",
+                    "-e",
+                    "SELECT 1",
+                ])
+                .output()
+                .expect("spawn mysql")
+        })
+        .await
+        .expect("mysql ssl task")
     }
 
     #[test]
@@ -497,19 +502,19 @@ mod tests {
         tls_select_one(secure.addr, &der).await;
 
         if oracle_mysql_enabled() {
-            let required_plain = mysql_ssl(plain_server.addr.port(), "REQUIRED");
+            let required_plain = mysql_ssl(plain_server.addr.port(), "REQUIRED").await;
             assert!(
                 !required_plain.status.success(),
                 "REQUIRED against a plaintext server must fail: {}",
                 String::from_utf8_lossy(&required_plain.stdout)
             );
-            let required_tls = mysql_ssl(server.addr.port(), "REQUIRED");
+            let required_tls = mysql_ssl(server.addr.port(), "REQUIRED").await;
             assert!(
                 required_tls.status.success(),
                 "REQUIRED against TLS server failed: {}",
                 String::from_utf8_lossy(&required_tls.stderr)
             );
-            let disabled = mysql_ssl(server.addr.port(), "DISABLED");
+            let disabled = mysql_ssl(server.addr.port(), "DISABLED").await;
             assert!(
                 disabled.status.success(),
                 "DISABLED against TLS server failed: {}",

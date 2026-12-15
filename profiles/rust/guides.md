@@ -52,9 +52,12 @@ crates/
 
 ## Pre-Completion Checklist
 
+Run this on the machine before `git commit` or `git push`. Do not commit a failing command. A filtered `cargo test -p` does not replace `cargo test`.
+
 ```bash
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test
+cargo build --release
 node scripts/harness-validate.mjs
 ```

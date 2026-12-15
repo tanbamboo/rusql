@@ -11,8 +11,9 @@ Read [AGENTS.md](../../AGENTS.md) at session start. Follow [CONSTITUTION.md](../
 
 1. **Spec-first**: No implementation without clear acceptance criteria
 2. **Run sensors before done**: `cargo fmt --check && cargo clippy && cargo test && node scripts/harness-validate.mjs`
-3. **Minimal scope**: Only change files required by the task
-4. **Hashimoto principle**: Repeated failures → update HARNESS_CHANGELOG.md and fix harness
+3. **Green locally before GitHub**: Do not `git commit` or `git push` until the CI rust job passes on this machine: `cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test`, and `cargo build --release`. A filtered `cargo test -p` does not replace `cargo test`. Fix a failure here and rerun it before committing.
+4. **Minimal scope**: Only change files required by the task
+5. **Hashimoto principle**: Repeated failures → update HARNESS_CHANGELOG.md and fix harness
 
 ## Session protocol
 

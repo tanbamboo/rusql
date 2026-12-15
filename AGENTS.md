@@ -41,7 +41,7 @@ Full map: [.agents/context-index.md](.agents/context-index.md).
 
 1. **Start**: Read [HANDOFF.md](HANDOFF.md) and `profiles/rust/guides.md`; run `node scripts/check-issue-replies.mjs`; poll `agent-ready` GitHub issues
 2. **Plan**: Complex tasks use Plan mode; follow [docs/en/workflows/spec-to-ship.md](docs/en/workflows/spec-to-ship.md)
-3. **Implement**: Run profile sensors before declaring done
+3. **Implement**: Before every commit that will be pushed, run the CI rust job locally and do not commit or push if it fails: `cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test`, `cargo build --release`. A filtered `cargo test -p` does not replace `cargo test`.
 4. **End**: Update HANDOFF.md; log repeat failures in [HARNESS_CHANGELOG.md](HARNESS_CHANGELOG.md)
 
 ## Trust Boundaries

@@ -31,7 +31,7 @@
 
 1. **开始**：读取 HANDOFF.md；轮询 `agent-ready` GitHub Issues
 2. **规划**：复杂任务使用 Plan 模式
-3. **实现**：完成前运行 sensors
+3. **实现**：每次准备推送的提交之前，在本地跑通 CI 的 rust 作业。任一失败就先在本地修好，再 `git commit` 或 `git push`：`cargo fmt --all -- --check`、`cargo clippy --all-targets --all-features -- -D warnings`、`cargo test`、`cargo build --release`。过滤后的 `cargo test -p` 不能代替 `cargo test`。
 4. **结束**：更新 HANDOFF.md
 
 ## 核心原则
