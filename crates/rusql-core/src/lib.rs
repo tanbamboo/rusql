@@ -573,6 +573,8 @@ pub struct Session {
     pub text_prepared: HashMap<String, String>,
     /// Client `DELIMITER` for COM_QUERY batch splitting (mysql CLI scripts).
     pub client_delimiter: String,
+    /// Result-column collation id. `255` is MySQL 8.0 `utf8mb4_0900_ai_ci`.
+    pub result_collation: u16,
     /// Roles activated by `SET ROLE` on this connection. Not written to `mysql.user.json`.
     pub active_roles: Vec<Account>,
 }
@@ -596,6 +598,7 @@ impl Session {
             user_locks: Arc::new(UserLockRegistry::new()),
             text_prepared: HashMap::new(),
             client_delimiter: ";".to_string(),
+            result_collation: 255,
             active_roles: Vec::new(),
         }
     }

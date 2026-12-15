@@ -10,7 +10,7 @@
 
 完整矩阵（可用、桩实现、缺失，以及何时可以尝试 rusql）：[rusql 与 MySQL 测试报告](reports/rusql-vs-mysql.md)。
 
-测试预发布 **0.1.0-rc2**（不是即插即用）：`rusql-server --version` 打印 `0.1.0-rc2`，`SELECT VERSION()` 仍是 `8.0.33-rusql`。基础协议清单复测见 [fundamental-protocol-suite-2026-12-15-rc2.md](reports/fundamental-protocol-suite-2026-12-15-rc2.md)。`USE` 或握手选定数据库之前，`DATABASE()` 为 NULL。`BEGIN` 保持当前库。`NOT NULL`、`UNIQUE`、`CREATE TABLE IF NOT EXISTS`、`DROP VIEW` 和 `DROP DATABASE` 在这些用例上返回与 MySQL 相同的 errno。`SUM` / `MIN` / `MAX`，以及空表上的 `COUNT(*)`，会返回一行。`ORDER BY` 可以使用不在选择列表中的源列。这次复测仍留下的缺口：`RANGE` 窗口帧、`苹果` 的 UTF-8 结果文本，以及 `SHOW INDEX` 的列布局。`NOW()` 可能相差一秒。`SHOW DATABASES` 列出 `information_schema`、`rusql` 和你创建的库，不会编造 `mysql`、`performance_schema` 或 `sys`。
+测试预发布 **0.1.0-rc2**（不是即插即用）：`rusql-server --version` 打印 `0.1.0-rc2`，`SELECT VERSION()` 仍是 `8.0.33-rusql`。基础协议清单复测见 [fundamental-protocol-suite-2026-12-15-rc2.md](reports/fundamental-protocol-suite-2026-12-15-rc2.md)。同一标签上的后续结果见 [fundamental-protocol-suite-2026-12-15-rc2-followup.md](reports/fundamental-protocol-suite-2026-12-15-rc2-followup.md)（94 一致、4 差异、0 缺口）。`USE` 或握手选定数据库之前，`DATABASE()` 为 NULL。`BEGIN` 保持当前库。`NOT NULL`、`UNIQUE`、`CREATE TABLE IF NOT EXISTS`、`DROP VIEW` 和 `DROP DATABASE` 在这些用例上返回与 MySQL 相同的 errno。`SUM` / `MIN` / `MAX`，以及空表上的 `COUNT(*)`，会返回一行。`ORDER BY` 可以使用不在选择列表中的源列。`NOW()` 可能相差一秒。`SHOW DATABASES` 列出 `information_schema`、`mysql`、`performance_schema`、`sys` 和 `rusql`，以及你创建的库。这三个名字是空库，`USE` 可以成功，它们不是 MySQL 的系统目录。`SHOW INDEX` 使用 MySQL 8.0 的 15 列。`RANGE` 帧按排序键的同行组计算。字符串结果使用排序规则 255（`utf8mb4_0900_ai_ci`）。
 
 ## 前置条件
 
@@ -252,7 +252,7 @@ cargo test -p rusql-sql udf_soname_rejected
 
 ### `performance_schema`（M189）
 
-下列虚拟表的 `SELECT`（含 `SELECT *`）返回零行或多行，不是 errno **1146**。instrument 保持关闭，也不写入 WAL。`USE performance_schema` 不是已存储的数据库，`SHOW DATABASES` 不列出它。
+下列虚拟表的 `SELECT`（含 `SELECT *`）返回零行或多行，不是 errno **1146**。instrument 保持关闭，也不写入 WAL。`SHOW DATABASES` 列出 `performance_schema`，`USE performance_schema` 可以成功。这个库是空的：这些名字是虚拟表，不是已存储的表。
 
 | 表 | 行 |
 |----|----|

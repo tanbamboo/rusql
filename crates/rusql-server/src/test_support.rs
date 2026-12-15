@@ -350,6 +350,7 @@ impl WireClient {
             database: None,
             auth_plugin: Some(plugin.into()),
             connect_attributes,
+            charset: 255,
         }
     }
 
@@ -414,6 +415,7 @@ impl WireClient {
             database: None,
             auth_plugin: Some(AUTH_PLUGIN_CACHING_SHA2.into()),
             connect_attributes: vec![],
+            charset: 255,
         };
         self.stream
             .write_all(&PacketWriter::encode(1, &response.encode_payload()))

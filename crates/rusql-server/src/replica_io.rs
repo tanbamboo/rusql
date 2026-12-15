@@ -176,6 +176,7 @@ async fn fetch_dump_packets(cfg: &ReplicaConfig) -> Result<Vec<Vec<u8>>, String>
         database: None,
         auth_plugin: Some(plugin.to_string()),
         connect_attributes: vec![],
+        charset: 255,
     };
     stream
         .write_all(&PacketWriter::encode(1, &response.encode_payload()))

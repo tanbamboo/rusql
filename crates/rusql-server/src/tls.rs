@@ -330,6 +330,7 @@ mod tests {
             database: None,
             auth_plugin: Some(AUTH_PLUGIN_CACHING_SHA2.into()),
             connect_attributes: vec![],
+            charset: 255,
         };
         let _ = hs;
         tls.write_all(&PacketWriter::encode(2, &response.encode_payload()))
@@ -484,6 +485,7 @@ mod tests {
             database: None,
             auth_plugin: Some(AUTH_PLUGIN_CACHING_SHA2.into()),
             connect_attributes: vec![],
+            charset: 255,
         };
         let _ = hs;
         blocked
@@ -538,6 +540,7 @@ mod tests {
             database: None,
             auth_plugin: Some(AUTH_PLUGIN_CACHING_SHA2.into()),
             connect_attributes: vec![],
+            charset: 255,
         };
         tcp.write_all(&PacketWriter::encode(1, &response.encode_payload()))
             .await
@@ -585,6 +588,7 @@ mod tests {
             database: None,
             auth_plugin: Some(AUTH_PLUGIN_CACHING_SHA2.into()),
             connect_attributes: vec![],
+            charset: 255,
         };
         tls.write_all(&PacketWriter::encode(2, &response.encode_payload()))
             .await

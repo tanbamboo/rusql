@@ -609,7 +609,8 @@ fn execute_one<E: StorageEngine>(
         } => execute_alter_table(engine, session, name, operations),
         Statement::Use(use_expr) => {
             let db = use_database_name(use_expr)?;
-            if !engine.list_databases().iter().any(|d| d == &db) {
+            let builtin = matches!(db.as_str(), "mysql" | "performance_schema" | "sys");
+            if !builtin && !engine.list_databases().iter().any(|d| d == &db) {
                 return Err(ExecError::Storage(StorageError::database_not_found(&db)));
             }
             session.database = db;
@@ -628,8 +629,10 @@ fn execute_one<E: StorageEngine>(
         }
         Statement::ShowDatabases { .. } => {
             let mut names = engine.list_databases();
-            if !names.iter().any(|name| name == "information_schema") {
-                names.push("information_schema".into());
+            for name in ["information_schema", "mysql", "performance_schema", "sys"] {
+                if !names.iter().any(|existing| existing == name) {
+                    names.push(name.into());
+                }
             }
             names.sort();
             let rows: Vec<Row> = names.into_iter().map(|d| vec![d]).collect();
@@ -5480,22 +5483,49 @@ mod tests {
     }
 
     #[test]
-    fn window_frame_range_and_named_window_still_error() {
+    fn window_frame_range_sum_and_groups_error() {
         let (mut session, mut exec) = window_frame_setup();
-        let range_plans = plan(
+        let range_rows = window_frame_rows(
+            &mut session,
+            &mut exec,
+            "SELECT id, SUM(id) OVER (ORDER BY id RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS s FROM t ORDER BY id",
+        );
+        assert_eq!(
+            range_rows,
+            vec![
+                vec!["1".to_string(), "1".to_string()],
+                vec!["2".to_string(), "3".to_string()],
+                vec!["3".to_string(), "6".to_string()],
+                vec!["4".to_string(), "10".to_string()],
+            ]
+        );
+        let peer_rows = window_frame_rows(
+            &mut session,
+            &mut exec,
+            "SELECT id, SUM(score) OVER (PARTITION BY grp ORDER BY score RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS s FROM t ORDER BY id",
+        );
+        assert_eq!(
+            peer_rows,
+            vec![
+                vec!["1".to_string(), "20".to_string()],
+                vec!["2".to_string(), "20".to_string()],
+                vec!["3".to_string(), "40".to_string()],
+                vec!["4".to_string(), "5".to_string()],
+            ]
+        );
+
+        let groups_plans = plan(
             &session,
             parse(
-                "SELECT ROW_NUMBER() OVER (ORDER BY id RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM t",
+                "SELECT ROW_NUMBER() OVER (ORDER BY id GROUPS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM t",
             )
             .unwrap(),
         );
-        let range_err = exec.execute(&mut session, &range_plans, None).unwrap_err();
-        let range_msg = range_err.to_string();
+        let groups_err = exec.execute(&mut session, &groups_plans, None).unwrap_err();
+        let groups_msg = groups_err.to_string();
         assert!(
-            range_msg.to_ascii_uppercase().contains("RANGE")
-                || range_msg.contains("GROUPS")
-                || range_msg.contains("框架"),
-            "RANGE must stay unsupported, got {range_msg}"
+            groups_msg.to_ascii_uppercase().contains("GROUPS") || groups_msg.contains("框架"),
+            "GROUPS must stay unsupported, got {groups_msg}"
         );
 
         let named_plans = plan(
@@ -10573,28 +10603,41 @@ mod tests {
         let results = exec.execute(&mut session, &plans, None).unwrap();
         match &results[0] {
             QueryResult::Rows { columns, rows } => {
-                assert_eq!(columns[2], "Key_name");
-                assert_eq!(columns[3], "Seq_in_index");
-                assert_eq!(columns[4], "Column_name");
+                assert_eq!(columns.len(), 15);
+                assert_eq!(columns[0], "Table");
+                assert_eq!(columns[5], "Collation");
+                assert_eq!(columns[13], "Visible");
+                assert_eq!(columns[14], "Expression");
+                let blank = rusql_core::DISPLAY_EMPTY;
+                let index_row = |table: &str,
+                                 non_unique: &str,
+                                 key: &str,
+                                 column: &str,
+                                 null: &str|
+                 -> Vec<String> {
+                    vec![
+                        table.into(),
+                        non_unique.into(),
+                        key.into(),
+                        "1".into(),
+                        column.into(),
+                        "A".into(),
+                        "0".into(),
+                        String::new(),
+                        String::new(),
+                        null.into(),
+                        "BTREE".into(),
+                        blank.into(),
+                        blank.into(),
+                        "YES".into(),
+                        String::new(),
+                    ]
+                };
                 assert_eq!(
                     rows,
                     &vec![
-                        vec![
-                            "idx_show".to_string(),
-                            "0".to_string(),
-                            "PRIMARY".to_string(),
-                            "1".to_string(),
-                            "id".to_string(),
-                            "BTREE".to_string(),
-                        ],
-                        vec![
-                            "idx_show".to_string(),
-                            "1".to_string(),
-                            "idx_show_name".to_string(),
-                            "1".to_string(),
-                            "name".to_string(),
-                            "BTREE".to_string(),
-                        ],
+                        index_row("idx_show", "0", "PRIMARY", "id", blank),
+                        index_row("idx_show", "1", "idx_show_name", "name", "YES"),
                     ]
                 );
             }
@@ -10750,12 +10793,11 @@ mod tests {
         exec_sql(
             &mut exec,
             &mut session,
-            "PREPARE gap_stmt FROM 'SELECT ROW_NUMBER() OVER (ORDER BY 1 RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)'",
+            "PREPARE gap_stmt FROM 'SELECT ROW_NUMBER() OVER (ORDER BY 1 GROUPS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)'",
         );
         let msg = exec_sql_err(&mut exec, &mut session, "EXECUTE gap_stmt").to_string();
         assert!(
-            msg.to_ascii_lowercase().contains("range")
-                || msg.to_ascii_lowercase().contains("groups")
+            msg.to_ascii_lowercase().contains("groups")
                 || msg.to_ascii_lowercase().contains("frame")
                 || msg.contains("框架"),
             "unsupported inner SQL should fail at EXECUTE, got {msg}"

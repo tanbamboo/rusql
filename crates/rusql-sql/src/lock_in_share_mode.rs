@@ -47,7 +47,9 @@ fn match_keyword_phrase(sql: &str, start: usize, words: &[&str]) -> Option<usize
                 return None;
             }
         }
-        if i + word.len() > sql.len() || !sql[i..i + word.len()].eq_ignore_ascii_case(word) {
+        if i + word.len() > bytes.len()
+            || !bytes[i..i + word.len()].eq_ignore_ascii_case(word.as_bytes())
+        {
             return None;
         }
         i += word.len();
@@ -147,5 +149,6 @@ mod tests {
         assert!(rewrite_lock_in_share_mode("SELECT id FROM t").is_none());
         assert!(rewrite_lock_in_share_mode("SELECT id FROM t FOR SHARE").is_none());
         assert!(rewrite_lock_in_share_mode("SELECT 'LOCK IN SHARE MODE' FROM t").is_none());
+        assert!(rewrite_lock_in_share_mode("INSERT INTO fruit VALUES ('苹果')").is_none());
     }
 }

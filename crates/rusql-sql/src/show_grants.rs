@@ -66,8 +66,9 @@ pub fn rewrite_mysql_account_literals(sql: &str) -> String {
                 continue;
             }
         }
-        out.push(bytes[i] as char);
-        i += 1;
+        let ch = sql[i..].chars().next().unwrap_or('\u{FFFD}');
+        out.push(ch);
+        i += ch.len_utf8();
     }
     out
 }
@@ -101,9 +102,12 @@ fn read_quoted(bytes: &[u8], start: usize) -> Option<(String, usize)> {
                 }
                 return Some((value, i + 1));
             }
-            b => {
-                value.push(b as char);
-                i += 1;
+            _ => {
+                let ch = std::str::from_utf8(&bytes[i..])
+                    .ok()
+                    .and_then(|s| s.chars().next())?;
+                value.push(ch);
+                i += ch.len_utf8();
             }
         }
     }
@@ -164,5 +168,11 @@ mod tests {
     fn rewrite_account_literals() {
         let sql = rewrite_mysql_account_literals("GRANT SELECT ON rusql.* TO 'app'@'%'");
         assert!(sql.contains("`app@%`"));
+    }
+
+    #[test]
+    fn rewrite_account_literals_keeps_utf8_string_literals() {
+        let sql = "INSERT INTO fruit VALUES ('苹果')";
+        assert_eq!(rewrite_mysql_account_literals(sql), sql);
     }
 }

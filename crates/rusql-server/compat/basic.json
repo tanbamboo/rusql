@@ -180,7 +180,7 @@
           "expect": {
             "type": "rows",
             "columns": ["Database"],
-            "rows": [["information_schema"], ["rusql"]]
+            "rows": [["information_schema"], ["mysql"], ["performance_schema"], ["rusql"], ["sys"]]
           }
         },
         {
@@ -505,7 +505,12 @@
           "expect": {
             "type": "rows",
             "columns": ["SCHEMA_NAME", "DEFAULT_CHARACTER_SET_NAME", "DEFAULT_COLLATION_NAME"],
-            "rows": [["rusql", "utf8mb4", "utf8mb4_unicode_ci"]]
+            "rows": [
+              ["mysql", "utf8mb4", "utf8mb4_unicode_ci"],
+              ["performance_schema", "utf8mb4", "utf8mb4_unicode_ci"],
+              ["rusql", "utf8mb4", "utf8mb4_unicode_ci"],
+              ["sys", "utf8mb4", "utf8mb4_unicode_ci"]
+            ]
           }
         },
         {
@@ -536,10 +541,10 @@
           "sql": "SHOW INDEX FROM show_idx_t",
           "expect": {
             "type": "rows",
-            "columns": ["Table", "Non_unique", "Key_name", "Seq_in_index", "Column_name", "Index_type"],
+            "columns": ["Table", "Non_unique", "Key_name", "Seq_in_index", "Column_name", "Collation", "Cardinality", "Sub_part", "Packed", "Null", "Index_type", "Comment", "Index_comment", "Visible", "Expression"],
             "rows": [
-              ["show_idx_t", "0", "PRIMARY", "1", "id", "BTREE"],
-              ["show_idx_t", "1", "idx_show_name", "1", "name", "BTREE"]
+              ["show_idx_t", "0", "PRIMARY", "1", "id", "A", "0", "", "", "", "BTREE", "", "", "YES", ""],
+              ["show_idx_t", "1", "idx_show_name", "1", "name", "A", "0", "", "", "YES", "BTREE", "", "", "YES", ""]
             ]
           }
         }
@@ -687,10 +692,10 @@
           "sql": "SHOW INDEX FROM comp_t",
           "expect": {
             "type": "rows",
-            "columns": ["Table", "Non_unique", "Key_name", "Seq_in_index", "Column_name", "Index_type"],
+            "columns": ["Table", "Non_unique", "Key_name", "Seq_in_index", "Column_name", "Collation", "Cardinality", "Sub_part", "Packed", "Null", "Index_type", "Comment", "Index_comment", "Visible", "Expression"],
             "rows": [
-              ["comp_t", "1", "idx_comp_ab", "1", "a", "BTREE"],
-              ["comp_t", "1", "idx_comp_ab", "2", "b", "BTREE"]
+              ["comp_t", "1", "idx_comp_ab", "1", "a", "A", "3", "", "", "YES", "BTREE", "", "", "YES", ""],
+              ["comp_t", "1", "idx_comp_ab", "2", "b", "A", "3", "", "", "YES", "BTREE", "", "", "YES", ""]
             ]
           }
         },

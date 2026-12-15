@@ -40,6 +40,12 @@ enum WindowKind {
     },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FrameUnits {
+    Rows,
+    Range,
+}
+
 /// A physical ROWS bound relative to the current row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RowsBound {
@@ -98,6 +104,173 @@ fn rows_frame_range(
         None
     } else {
         Some((start_idx as usize, end_idx as usize))
+    }
+}
+
+/// Inclusive indexes of a RANGE frame. Numeric offsets need one numeric order key.
+fn range_frame_range(
+    keys: &[&[String]],
+    pos: usize,
+    start: RowsBound,
+    end: RowsBound,
+    asc: bool,
+) -> Result<Option<(usize, usize)>, ExecError> {
+    let len = keys.len();
+    if len == 0 || pos >= len {
+        return Ok(None);
+    }
+    let numeric = matches!(start, RowsBound::Preceding(_) | RowsBound::Following(_))
+        || matches!(end, RowsBound::Preceding(_) | RowsBound::Following(_));
+    if !numeric {
+        let start_idx = match start {
+            RowsBound::UnboundedPreceding => 0,
+            RowsBound::CurrentRow => peer_start(keys, pos),
+            RowsBound::UnboundedFollowing => len,
+            RowsBound::Preceding(_) | RowsBound::Following(_) => unreachable!(),
+        };
+        let end_idx = match end {
+            RowsBound::UnboundedFollowing => len - 1,
+            RowsBound::CurrentRow => peer_end(keys, pos),
+            RowsBound::UnboundedPreceding => len,
+            RowsBound::Preceding(_) | RowsBound::Following(_) => unreachable!(),
+        };
+        return Ok(if start_idx <= end_idx && end_idx < len {
+            Some((start_idx, end_idx))
+        } else {
+            None
+        });
+    }
+    if keys[pos].len() != 1 {
+        return Err(ExecError::Message(
+            rusql_i18n::messages::sql_window_frame_unsupported(),
+        ));
+    }
+    let current = keys[pos]
+        .first()
+        .and_then(|value| value.parse::<f64>().ok())
+        .filter(|value| value.is_finite())
+        .ok_or_else(|| ExecError::Message(rusql_i18n::messages::sql_window_frame_unsupported()))?;
+    let (low, high) = range_value_bounds(current, start, end, asc);
+    let mut lo = None;
+    let mut hi = None;
+    for (idx, key) in keys.iter().enumerate() {
+        let Some(value) = key.first().and_then(|value| value.parse::<f64>().ok()) else {
+            continue;
+        };
+        if value >= low && value <= high {
+            if lo.is_none() {
+                lo = Some(idx);
+            }
+            hi = Some(idx);
+        }
+    }
+    Ok(match (lo, hi) {
+        (Some(start_idx), Some(end_idx)) if start_idx <= end_idx => Some((start_idx, end_idx)),
+        _ => None,
+    })
+}
+
+fn peer_start(keys: &[&[String]], pos: usize) -> usize {
+    let mut idx = pos;
+    while idx > 0 && keys[idx - 1] == keys[pos] {
+        idx -= 1;
+    }
+    idx
+}
+
+fn peer_end(keys: &[&[String]], pos: usize) -> usize {
+    let mut idx = pos;
+    while idx + 1 < keys.len() && keys[idx + 1] == keys[pos] {
+        idx += 1;
+    }
+    idx
+}
+
+fn range_value_bounds(current: f64, start: RowsBound, end: RowsBound, asc: bool) -> (f64, f64) {
+    let mut low = f64::NEG_INFINITY;
+    let mut high = f64::INFINITY;
+    apply_range_start(asc, start, current, &mut low, &mut high);
+    apply_range_end(asc, end, current, &mut low, &mut high);
+    (low, high)
+}
+
+fn apply_range_start(asc: bool, bound: RowsBound, current: f64, low: &mut f64, high: &mut f64) {
+    match bound {
+        RowsBound::UnboundedPreceding => {
+            if asc {
+                *low = f64::NEG_INFINITY;
+            } else {
+                *high = f64::INFINITY;
+            }
+        }
+        RowsBound::CurrentRow => {
+            if asc {
+                *low = current;
+            } else {
+                *high = current;
+            }
+        }
+        RowsBound::Preceding(n) => {
+            if asc {
+                *low = current - n as f64;
+            } else {
+                *high = current + n as f64;
+            }
+        }
+        RowsBound::Following(n) => {
+            if asc {
+                *low = current + n as f64;
+            } else {
+                *high = current - n as f64;
+            }
+        }
+        RowsBound::UnboundedFollowing => {
+            if asc {
+                *low = f64::INFINITY;
+            } else {
+                *high = f64::NEG_INFINITY;
+            }
+        }
+    }
+}
+
+fn apply_range_end(asc: bool, bound: RowsBound, current: f64, low: &mut f64, high: &mut f64) {
+    match bound {
+        RowsBound::UnboundedFollowing => {
+            if asc {
+                *high = f64::INFINITY;
+            } else {
+                *low = f64::NEG_INFINITY;
+            }
+        }
+        RowsBound::CurrentRow => {
+            if asc {
+                *high = current;
+            } else {
+                *low = current;
+            }
+        }
+        RowsBound::Following(n) => {
+            if asc {
+                *high = current + n as f64;
+            } else {
+                *low = current - n as f64;
+            }
+        }
+        RowsBound::Preceding(n) => {
+            if asc {
+                *high = current - n as f64;
+            } else {
+                *low = current + n as f64;
+            }
+        }
+        RowsBound::UnboundedPreceding => {
+            if asc {
+                *high = f64::NEG_INFINITY;
+            } else {
+                *low = f64::INFINITY;
+            }
+        }
     }
 }
 
@@ -259,15 +432,16 @@ fn unsigned_offset(expr: &Expr) -> Result<u64, ExecError> {
         .map_err(|_| ExecError::Message(rusql_i18n::messages::sql_window_offset_invalid()))
 }
 
-fn parse_rows_frame(frame: &WindowFrame) -> Result<(RowsBound, RowsBound), ExecError> {
-    match frame.units {
-        WindowFrameUnits::Rows => {}
-        WindowFrameUnits::Range | WindowFrameUnits::Groups => {
+fn parse_rows_frame(frame: &WindowFrame) -> Result<(FrameUnits, RowsBound, RowsBound), ExecError> {
+    let units = match frame.units {
+        WindowFrameUnits::Rows => FrameUnits::Rows,
+        WindowFrameUnits::Range => FrameUnits::Range,
+        WindowFrameUnits::Groups => {
             return Err(ExecError::Message(
                 rusql_i18n::messages::sql_window_frame_unsupported(),
             ));
         }
-    }
+    };
     let start = parse_rows_bound(&frame.start_bound)?;
     let end = match &frame.end_bound {
         None => RowsBound::CurrentRow,
@@ -282,7 +456,7 @@ fn parse_rows_frame(frame: &WindowFrame) -> Result<(RowsBound, RowsBound), ExecE
             message: rusql_i18n::messages::sql_window_frame_illegal(),
         });
     }
-    Ok((start, end))
+    Ok((units, start, end))
 }
 
 fn parse_rows_bound(bound: &WindowFrameBound) -> Result<RowsBound, ExecError> {
@@ -325,11 +499,20 @@ fn compute_window(
         return Ok(values);
     }
 
-    let frame_bounds = spec
+    let (frame_units, frame_bounds) = match spec
         .window_frame
         .as_ref()
         .map(parse_rows_frame)
-        .transpose()?;
+        .transpose()?
+    {
+        Some((units, start, end)) => (units, Some((start, end))),
+        None => (FrameUnits::Rows, None),
+    };
+    let order_asc = spec
+        .order_by
+        .first()
+        .and_then(|item| item.asc)
+        .unwrap_or(true);
 
     let mut groups: Vec<(Vec<String>, Vec<usize>)> = Vec::new();
     for (idx, row) in rows.iter().enumerate() {
@@ -350,12 +533,14 @@ fn compute_window(
         let mut work = PartitionWork {
             keyed: &keyed,
             frame_bounds,
+            frame_units,
+            order_asc,
             columns,
             rows,
             values: &mut values,
         };
         match kind {
-            WindowKind::Rank(rank_kind) => fill_ranks(*rank_kind, &mut work),
+            WindowKind::Rank(rank_kind) => fill_ranks(*rank_kind, &mut work)?,
             WindowKind::Offset {
                 dir,
                 expr,
@@ -371,12 +556,29 @@ fn compute_window(
 struct PartitionWork<'a> {
     keyed: &'a [(Vec<String>, usize)],
     frame_bounds: Option<(RowsBound, RowsBound)>,
+    frame_units: FrameUnits,
+    order_asc: bool,
     columns: &'a [String],
     rows: &'a [Row],
     values: &'a mut [String],
 }
 
-fn fill_ranks(kind: RankKind, work: &mut PartitionWork<'_>) {
+fn frame_slice(
+    work: &PartitionWork<'_>,
+    pos: usize,
+    start: RowsBound,
+    end: RowsBound,
+) -> Result<Option<(usize, usize)>, ExecError> {
+    match work.frame_units {
+        FrameUnits::Rows => Ok(rows_frame_range(work.keyed.len(), pos, start, end)),
+        FrameUnits::Range => {
+            let keys: Vec<&[String]> = work.keyed.iter().map(|(key, _)| key.as_slice()).collect();
+            range_frame_range(&keys, pos, start, end, work.order_asc)
+        }
+    }
+}
+
+fn fill_ranks(kind: RankKind, work: &mut PartitionWork<'_>) -> Result<(), ExecError> {
     let mut rank: u64 = 1;
     let mut dense: u64 = 1;
     for (pos, (keys, idx)) in work.keyed.iter().enumerate() {
@@ -384,10 +586,10 @@ fn fill_ranks(kind: RankKind, work: &mut PartitionWork<'_>) {
             rank = (pos as u64) + 1;
             dense += 1;
         }
-        // Ranking functions ignore the ROWS peer set (MySQL 8.0). Still resolve
+        // Ranking functions ignore the peer set (MySQL 8.0). Still resolve
         // the frame on every current row so n PRECEDING / FOLLOWING is not dropped.
         if let Some((start, end)) = work.frame_bounds {
-            let _ = rows_frame_range(work.keyed.len(), pos, start, end);
+            let _ = frame_slice(work, pos, start, end)?;
         }
         let n = match kind {
             RankKind::RowNumber => (pos as u64) + 1,
@@ -396,6 +598,7 @@ fn fill_ranks(kind: RankKind, work: &mut PartitionWork<'_>) {
         };
         work.values[*idx] = n.to_string();
     }
+    Ok(())
 }
 
 fn fill_offset(
@@ -407,7 +610,7 @@ fn fill_offset(
 ) -> Result<(), ExecError> {
     for (pos, (_, idx)) in work.keyed.iter().enumerate() {
         if let Some((start, end)) = work.frame_bounds {
-            let _ = rows_frame_range(work.keyed.len(), pos, start, end);
+            let _ = frame_slice(work, pos, start, end)?;
         }
         let target = match dir {
             OffsetDir::Lag => (pos as i128).checked_sub(offset as i128),
@@ -441,7 +644,7 @@ fn fill_sum(expr: &Expr, spec: &WindowSpec, work: &mut PartitionWork<'_>) -> Res
     }
     for pos in 0..work.keyed.len() {
         let out_idx = work.keyed[pos].1;
-        work.values[out_idx] = match rows_frame_range(work.keyed.len(), pos, start, end) {
+        work.values[out_idx] = match frame_slice(work, pos, start, end)? {
             Some((lo, hi)) => sum_cells(&cells[lo..=hi])?,
             None => String::new(),
         };

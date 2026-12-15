@@ -884,7 +884,29 @@ fn apply_set_names(
             .session_vars
             .insert("collation_connection".into(), COLLATION_CONNECTION.into());
     }
+    session.result_collation = collation_id_for_names(&charset, collation);
     Ok(QueryResult::Ok { rows_affected: 0 })
+}
+
+fn collation_id_for_names(charset: &str, collation: Option<&str>) -> u16 {
+    if let Some(collation) = collation {
+        return match collation.to_ascii_lowercase().as_str() {
+            "utf8mb4_0900_ai_ci" => 255,
+            "utf8mb4_general_ci" => 45,
+            "utf8mb4_bin" => 46,
+            "utf8mb4_unicode_ci" => 224,
+            "latin1_swedish_ci" => 8,
+            "binary" => 63,
+            _ => 255,
+        };
+    }
+    match charset {
+        "utf8mb4" => 255,
+        "utf8" | "utf8mb3" => 33,
+        "latin1" => 8,
+        "binary" => 63,
+        _ => 255,
+    }
 }
 
 fn apply_set_names_default(session: &mut Session) -> Result<QueryResult, ExecError> {
@@ -896,6 +918,7 @@ fn apply_set_names_default(session: &mut Session) -> Result<QueryResult, ExecErr
     ] {
         session.session_vars.remove(key);
     }
+    session.result_collation = 255;
     Ok(QueryResult::Ok { rows_affected: 0 })
 }
 

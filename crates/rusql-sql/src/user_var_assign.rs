@@ -154,10 +154,10 @@ fn keyword_at(sql: &str, i: usize, keywords: &[&str]) -> bool {
         }
     }
     for kw in keywords {
-        if i + kw.len() > sql.len() {
+        if i + kw.len() > bytes.len() {
             continue;
         }
-        if sql[i..i + kw.len()].eq_ignore_ascii_case(kw) {
+        if bytes[i..i + kw.len()].eq_ignore_ascii_case(kw.as_bytes()) {
             let after = i + kw.len();
             if after == sql.len() {
                 return true;

@@ -1,10 +1,15 @@
 //! MySQL server response packets (OK, ERR, resultset).
 
 use crate::binary::{
-    binary_resultset_row, mysql_type_for_result_column, MYSQL_TYPE_LONG, MYSQL_TYPE_LONGLONG,
+    binary_resultset_row, mysql_type_for_result_column, MYSQL_TYPE_BLOB, MYSQL_TYPE_DOUBLE,
+    MYSQL_TYPE_FLOAT, MYSQL_TYPE_JSON, MYSQL_TYPE_LONG, MYSQL_TYPE_LONGLONG, MYSQL_TYPE_NEWDECIMAL,
+    MYSQL_TYPE_SHORT, MYSQL_TYPE_TINY,
 };
 use crate::command::{session_track_negotiated, SERVER_CAPABILITIES};
-use crate::handshake::{encode_err_payload, encode_err_payload_with_sqlstate, encode_ok_payload};
+use crate::handshake::{
+    encode_err_payload, encode_err_payload_with_sqlstate, encode_ok_payload,
+    COLLATION_UTF8MB4_0900_AI_CI,
+};
 
 const SERVER_STATUS_AUTOCOMMIT: u16 = 0x0002;
 const EOF_MARKER: u8 = 0xFE;
@@ -53,7 +58,7 @@ pub fn err_packet_with_sqlstate(code: u16, sqlstate: &str, message: &str) -> Vec
 pub fn field_list_response(columns: &[(String, u8)], client_caps: u32) -> Vec<Vec<u8>> {
     let mut packets = Vec::with_capacity(columns.len() + 1);
     for (name, ty) in columns {
-        packets.push(column_definition(name, *ty));
+        packets.push(column_definition(name, *ty, COLLATION_UTF8MB4_0900_AI_CI));
     }
     packets.push(resultset_end_packet(client_caps));
     packets
@@ -70,11 +75,21 @@ pub fn text_resultset_for_client(
     rows: &[Vec<String>],
     client_caps: u32,
 ) -> Vec<Vec<u8>> {
+    text_resultset_for_client_collation(columns, rows, client_caps, COLLATION_UTF8MB4_0900_AI_CI)
+}
+
+/// Text resultset whose string columns use `string_collation`.
+pub fn text_resultset_for_client_collation(
+    columns: &[String],
+    rows: &[Vec<String>],
+    client_caps: u32,
+    string_collation: u16,
+) -> Vec<Vec<u8>> {
     let types: Vec<u8> = columns
         .iter()
         .map(|c| mysql_type_for_result_column(c))
         .collect();
-    text_resultset_typed(columns, &types, rows, client_caps)
+    text_resultset_typed(columns, &types, rows, client_caps, string_collation)
 }
 
 /// Build all payloads for a binary `COM_STMT_EXECUTE` resultset.
@@ -100,7 +115,7 @@ pub fn binary_resultset_for_client(
     packets.push(col_count);
 
     for (name, ty) in columns.iter().zip(col_types.iter()) {
-        packets.push(column_definition(name, *ty));
+        packets.push(column_definition(name, *ty, COLLATION_UTF8MB4_0900_AI_CI));
     }
 
     for row in rows {
@@ -116,6 +131,7 @@ fn text_resultset_typed(
     col_types: &[u8],
     rows: &[Vec<String>],
     client_caps: u32,
+    string_collation: u16,
 ) -> Vec<Vec<u8>> {
     let mut packets = Vec::new();
 
@@ -124,7 +140,7 @@ fn text_resultset_typed(
     packets.push(col_count);
 
     for (col, ty) in columns.iter().zip(col_types.iter()) {
-        packets.push(column_definition(col, *ty));
+        packets.push(column_definition(col, *ty, string_collation));
     }
 
     for row in rows {
@@ -135,7 +151,7 @@ fn text_resultset_typed(
     packets
 }
 
-fn column_definition(name: &str, mysql_type: u8) -> Vec<u8> {
+fn column_definition(name: &str, mysql_type: u8, string_collation: u16) -> Vec<u8> {
     let mut p = Vec::new();
     write_lenenc_string(&mut p, "def");
     write_lenenc_string(&mut p, "");
@@ -145,8 +161,16 @@ fn column_definition(name: &str, mysql_type: u8) -> Vec<u8> {
     p.push(0); // org_name (empty)
     p.push(0x0c);
     let (charset, col_len, wire_type) = match mysql_type {
-        MYSQL_TYPE_LONGLONG | MYSQL_TYPE_LONG => (0x003f_u16, 2u32, mysql_type),
-        _ => (0x002d_u16, 64u32, 0xFD), // charset 45 (utf8mb4), MYSQL_TYPE_VAR_STRING on wire
+        MYSQL_TYPE_LONGLONG
+        | MYSQL_TYPE_LONG
+        | MYSQL_TYPE_TINY
+        | MYSQL_TYPE_SHORT
+        | MYSQL_TYPE_FLOAT
+        | MYSQL_TYPE_DOUBLE
+        | MYSQL_TYPE_NEWDECIMAL
+        | MYSQL_TYPE_BLOB
+        | MYSQL_TYPE_JSON => (0x003f_u16, 2u32, mysql_type),
+        _ => (string_collation, 64u32, 0xFD),
     };
     p.extend_from_slice(&charset.to_le_bytes());
     p.extend_from_slice(&col_len.to_le_bytes());
@@ -200,7 +224,7 @@ fn resultset_end_packet(client_caps: u32) -> Vec<u8> {
 
 /// Column definition for COM_STMT_PREPARE metadata.
 pub fn stmt_field_definition(name: &str, mysql_type: u8) -> Vec<u8> {
-    column_definition(name, mysql_type)
+    column_definition(name, mysql_type, COLLATION_UTF8MB4_0900_AI_CI)
 }
 
 fn write_lenenc_string(buf: &mut Vec<u8>, s: &str) {
@@ -240,6 +264,15 @@ mod tests {
         let trailer = packets.last().unwrap();
         assert_eq!(trailer[0], EOF_MARKER);
         assert_eq!(trailer.len(), 7);
+    }
+
+    #[test]
+    fn string_column_collation_is_utf8mb4_0900() {
+        let packets = text_resultset_for_client(&["name".into()], &[vec!["苹果".into()]], 0);
+        let def = &packets[1];
+        let pos = def.iter().position(|byte| *byte == 0x0c).unwrap();
+        let collation = u16::from_le_bytes([def[pos + 1], def[pos + 2]]);
+        assert_eq!(collation, COLLATION_UTF8MB4_0900_AI_CI);
     }
 
     #[test]
