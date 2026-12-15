@@ -20,7 +20,7 @@ alwaysApply: true
 
 ## On completion
 
-1. Run sensors: `cargo fmt`, `clippy`, `test`, `harness-validate`
+1. Before `git commit` or `git push`, run the CI rust job locally and stop if it fails: `cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test`, `cargo build --release`. A filtered `cargo test -p` does not replace `cargo test`. Then `node scripts/harness-validate.mjs`.
 2. Update [README.md](../../README.md) and [docs/en/user-guide.md](../../docs/en/user-guide.md) (and zh-CN mirror) for user-testable changes
 3. Update [CHANGELOG.md](../../CHANGELOG.md) and [docs/en/release-notes.md](../../docs/en/release-notes.md) (+ zh-CN) for every merged PR with user-visible or developer-facing impact
 4. Open PR, merge when CI green

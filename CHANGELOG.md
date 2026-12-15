@@ -7,6 +7,19 @@ User-friendly summaries and verification steps: [docs/en/release-notes.md](docs/
 
 ## [Unreleased]
 
+Follow-up on `0.1.0-rc2`. No new tag. `VERSION()` stays `8.0.33-rusql`.
+
+### Fixed
+
+- `SHOW DATABASES` lists empty schemas `mysql`, `performance_schema`, and `sys`, so `USE` succeeds. The real `rusql` database stays in the list. No `mysql.user` table.
+- `SHOW INDEX` uses MySQL 8.0's 15 columns. `Table` is the bare name. `Collation` is `A`. `Cardinality` is the current row count.
+- `RANGE` window frames follow the order key, including peers. `GROUPS` frames stay unsupported.
+- The handshake and string columns advertise collation 255 (`utf8mb4_0900_ai_ci`). The official client prints `苹果`. Account-literal rewrite no longer turns UTF-8 literals into latin1 code points.
+
+### Changed
+
+- Fundamental checklist follow-up: [fundamental-protocol-suite-2026-12-15-rc2-followup.md](docs/en/reports/fundamental-protocol-suite-2026-12-15-rc2-followup.md) (94 match, 4 difference, 0 gap against MySQL 8.0.46). The rc2 report stays the previous record (89 / 6 / 3). `NOW()` matched on this run and can still differ by one second. `SHOW DATABASES` still differs by the extra `rusql` row.
+
 ## [0.1.0-rc2] - 2026-12-15
 
 Test prerelease. Not a MySQL 8.0 drop-in. `rusql-server --version` prints `0.1.0-rc2`. `VERSION()` stays `8.0.33-rusql`.

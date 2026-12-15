@@ -6,7 +6,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 use rusql_core::{
     column_type_display, data_type_name, table_storage_key, Collation, ColumnDef, EventMeta,
     IndexMeta, ProcessListRow, Session, TableMeta, ViewMeta,
-    DEFAULT_COLLATION as CORE_DEFAULT_COLLATION,
+    DEFAULT_COLLATION as CORE_DEFAULT_COLLATION, DISPLAY_EMPTY,
 };
 use rusql_storage::{Row, StorageEngine};
 
@@ -131,13 +131,22 @@ const INFO_EVENTS_COLUMNS: [&str; 13] = [
 const EVENTS_STUB_DEFINER: &str = "root@%";
 const EVENTS_DEFAULT_ON_COMPLETION: &str = "NOT PRESERVE";
 
-const SHOW_INDEX_COLUMNS: [&str; 6] = [
+const SHOW_INDEX_COLUMNS: [&str; 15] = [
     "Table",
     "Non_unique",
     "Key_name",
     "Seq_in_index",
     "Column_name",
+    "Collation",
+    "Cardinality",
+    "Sub_part",
+    "Packed",
+    "Null",
     "Index_type",
+    "Comment",
+    "Index_comment",
+    "Visible",
+    "Expression",
 ];
 
 pub const SHOW_INDEX_VIRTUAL_TABLE: &str = "__rusql_show_index";
@@ -629,7 +638,7 @@ pub fn scan_information_schema_schemata<E: StorageEngine>(engine: &E) -> QueryRe
     }
 }
 
-/// `SHOW INDEX FROM tbl` — MySQL-style index listing for one table.
+/// `SHOW INDEX FROM tbl` — MySQL 8.0 column layout for one table.
 pub fn show_index_for_table<E: StorageEngine>(
     engine: &E,
     session: &Session,
@@ -639,6 +648,9 @@ pub fn show_index_for_table<E: StorageEngine>(
         session.catalog.get_table(table).cloned().ok_or_else(|| {
             ExecError::Storage(rusql_storage::StorageError::table_not_found(table))
         })?;
+    let label = table.rsplit('.').next().unwrap_or(table);
+    let cardinality = engine.row_count(table).unwrap_or(0).to_string();
+    let unique_names = unique_constraint_names(table);
     let mut rows = Vec::new();
     let index_metas: Vec<_> = engine
         .index_metas()
@@ -649,31 +661,57 @@ pub fn show_index_for_table<E: StorageEngine>(
     if !has_primary_idx {
         for col in &meta.columns {
             if col.primary_key {
-                rows.push(vec![
-                    table.into(),
-                    "0".into(),
-                    "PRIMARY".into(),
-                    "1".into(),
-                    col.name.clone(),
-                    "BTREE".into(),
-                ]);
+                rows.push(show_index_row(ShowIndexCell {
+                    table: label,
+                    non_unique: "0",
+                    key_name: "PRIMARY",
+                    seq: 1,
+                    column_name: &col.name,
+                    nullable: col.nullable,
+                    cardinality: &cardinality,
+                    index_type: "BTREE",
+                    visible: "YES",
+                    expression: "",
+                }));
             }
         }
     }
     for idx in index_metas {
-        for (seq, col) in idx.columns.iter().enumerate() {
-            rows.push(vec![
-                table.into(),
-                if idx.name == "PRIMARY" {
-                    "0".into()
-                } else {
-                    "1".into()
-                },
-                idx.name.clone(),
-                (seq + 1).to_string(),
-                col.clone(),
-                "BTREE".into(),
-            ]);
+        let non_unique = if idx.name == "PRIMARY"
+            || unique_names
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(&idx.name))
+        {
+            "0"
+        } else {
+            "1"
+        };
+        let index_type = if idx.fulltext { "FULLTEXT" } else { "BTREE" };
+        let visible = if idx.invisible { "NO" } else { "YES" };
+        let expression = idx.functional_key.as_deref().unwrap_or("");
+        let columns = if idx.columns.is_empty() && !expression.is_empty() {
+            vec![expression.to_string()]
+        } else {
+            idx.columns.clone()
+        };
+        for (seq, col) in columns.iter().enumerate() {
+            let nullable = meta
+                .columns
+                .iter()
+                .find(|def| def.name.eq_ignore_ascii_case(col))
+                .is_some_and(|def| def.nullable);
+            rows.push(show_index_row(ShowIndexCell {
+                table: label,
+                non_unique,
+                key_name: &idx.name,
+                seq: seq + 1,
+                column_name: col,
+                nullable,
+                cardinality: &cardinality,
+                index_type,
+                visible,
+                expression,
+            }));
         }
     }
     rows.sort_by(|a, b| {
@@ -690,6 +728,47 @@ pub fn show_index_for_table<E: StorageEngine>(
             .collect(),
         rows,
     })
+}
+
+struct ShowIndexCell<'a> {
+    table: &'a str,
+    non_unique: &'a str,
+    key_name: &'a str,
+    seq: usize,
+    column_name: &'a str,
+    nullable: bool,
+    cardinality: &'a str,
+    index_type: &'a str,
+    visible: &'a str,
+    expression: &'a str,
+}
+
+fn show_index_row(cell: ShowIndexCell<'_>) -> Row {
+    vec![
+        cell.table.into(),
+        cell.non_unique.into(),
+        cell.key_name.into(),
+        cell.seq.to_string(),
+        cell.column_name.into(),
+        "A".into(),
+        cell.cardinality.into(),
+        String::new(),
+        String::new(),
+        if cell.nullable {
+            "YES".into()
+        } else {
+            DISPLAY_EMPTY.into()
+        },
+        cell.index_type.into(),
+        DISPLAY_EMPTY.into(),
+        DISPLAY_EMPTY.into(),
+        cell.visible.into(),
+        if cell.expression.is_empty() {
+            String::new()
+        } else {
+            cell.expression.into()
+        },
+    ]
 }
 
 fn processlist_row_cells(r: ProcessListRow) -> Row {
@@ -1898,7 +1977,8 @@ mod tests {
 
         match scan_information_schema_schemata(&eng) {
             QueryResult::Rows { rows, .. } => {
-                assert_eq!(rows[0][0], "rusql");
+                let names: Vec<&str> = rows.iter().map(|r| r[0].as_str()).collect();
+                assert_eq!(names, vec!["mysql", "performance_schema", "rusql", "sys"]);
             }
             _ => panic!("expected rows"),
         }

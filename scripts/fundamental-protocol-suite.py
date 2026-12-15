@@ -22,8 +22,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CASES_PATH = ROOT / "tests" / "end-user" / "fundamental.json"
 JSON_OUT = ROOT / "tests" / "end-user" / "fundamental-results.json"
-EN_OUT = ROOT / "docs" / "en" / "reports" / "fundamental-protocol-suite-2026-12-15-rc2.md"
-ZH_OUT = ROOT / "docs" / "zh-CN" / "reports" / "fundamental-protocol-suite-2026-12-15-rc2.md"
+EN_OUT = ROOT / "docs" / "en" / "reports" / "fundamental-protocol-suite-2026-12-15-rc2-followup.md"
+ZH_OUT = ROOT / "docs" / "zh-CN" / "reports" / "fundamental-protocol-suite-2026-12-15-rc2-followup.md"
 RUSQL = ROOT / "target" / "release" / "rusql-server"
 MYSQL_PORT = 3326
 RUSQL_PORT = 3325
@@ -343,13 +343,13 @@ def render(cases: list[dict], meta: dict, lang: str) -> str:
     title_key = "en" if lang == "en" else "zh"
     if lang == "en":
         lines = [
-            "# Fundamental MySQL protocol checklist — 2026-12-15 rc2",
+            "# Fundamental MySQL protocol checklist — 2026-12-15 rc2 follow-up",
             "",
             "**Audience:** someone comparing rusql with MySQL by sending ordinary SQL through the official `mysql` client.",
             "",
-            "**简体中文:** [fundamental-protocol-suite-2026-12-15-rc2.md](../../zh-CN/reports/fundamental-protocol-suite-2026-12-15-rc2.md)",
+            "**简体中文:** [fundamental-protocol-suite-2026-12-15-rc2-followup.md](../../zh-CN/reports/fundamental-protocol-suite-2026-12-15-rc2-followup.md)",
             "",
-            "This is the `v0.1.0-rc2` rerun. The first run is [fundamental-protocol-suite-2026-12-15.md](fundamental-protocol-suite-2026-12-15.md).",
+            "This follow-up is still `v0.1.0-rc2` (no new tag). The rc2 rerun is [fundamental-protocol-suite-2026-12-15-rc2.md](fundamental-protocol-suite-2026-12-15-rc2.md). The first run is [fundamental-protocol-suite-2026-12-15.md](fundamental-protocol-suite-2026-12-15.md).",
             "",
             "This checklist is independent of rusql's `mysql-diff` fixture. It is one session per server: each statement runs on the same connection as the statements above it, which is how a person or a migration script uses MySQL. Every case below shows both responses.",
             "",
@@ -367,18 +367,18 @@ def render(cases: list[dict], meta: dict, lang: str) -> str:
             f"| Difference | {counts.get('difference', 0)} | Both answered, or both rejected, and the text or errno is not the same |",
             f"| Gap | {counts.get('gap', 0)} | MySQL did the fundamental thing and rusql did not (error, missing rows, or missing columns) |",
             "",
-            "A match on `SHOW DATABASES` is not expected: the two servers do not ship the same built-in schemas. Those cases stay in the list so the text is visible.",
+            "A match on `SHOW DATABASES` is not expected: rusql also lists the database `rusql`, which MySQL 8.0.46 does not have. Those cases stay in the list so the text is visible.",
             "",
         ]
     else:
         lines = [
-            "# 基础 MySQL 协议清单 — 2026-12-15 rc2",
+            "# 基础 MySQL 协议清单 — 2026-12-15 rc2 后续",
             "",
             "**读者：** 用官方 `mysql` 客户端发送普通 SQL，把 rusql 和 MySQL 放在一起看的人。",
             "",
-            "**English:** [fundamental-protocol-suite-2026-12-15-rc2.md](../../en/reports/fundamental-protocol-suite-2026-12-15-rc2.md)",
+            "**English:** [fundamental-protocol-suite-2026-12-15-rc2-followup.md](../../en/reports/fundamental-protocol-suite-2026-12-15-rc2-followup.md)",
             "",
-            "这是 `v0.1.0-rc2` 的复测。第一次结果见 [fundamental-protocol-suite-2026-12-15.md](fundamental-protocol-suite-2026-12-15.md)。",
+            "这次后续仍是 `v0.1.0-rc2`（没有新标签）。rc2 复测见 [fundamental-protocol-suite-2026-12-15-rc2.md](fundamental-protocol-suite-2026-12-15-rc2.md)。第一次结果见 [fundamental-protocol-suite-2026-12-15.md](fundamental-protocol-suite-2026-12-15.md)。",
             "",
             "这份清单独立于 rusql 的 `mysql-diff` 夹具。每台服务器一条会话：每条语句都在前面那些语句的同一条连接上执行，这是人和迁移脚本使用 MySQL 的方式。下面每个用例都给出两边的响应。",
             "",
@@ -396,7 +396,7 @@ def render(cases: list[dict], meta: dict, lang: str) -> str:
             f"| 差异 | {counts.get('difference', 0)} | 两边都有响应，或都拒绝，但文本或 errno 不同 |",
             f"| 缺口 | {counts.get('gap', 0)} | MySQL 完成了这项基础行为，rusql 没有（报错、缺行或缺列） |",
             "",
-            "`SHOW DATABASES` 不会和 MySQL 逐行相同：两边内置库不一样。这些用例仍列在下面，方便看到原文。",
+            "`SHOW DATABASES` 不会和 MySQL 逐行相同：rusql 还会列出 MySQL 8.0.46 没有的库 `rusql`。这些用例仍列在下面，方便看到原文。",
             "",
         ]
     labels = {

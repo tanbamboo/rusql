@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Last updated | 2026-12-15 |
-| Branch | `cursor/checklist-bugfixes-rc2-b752` |
-| Next step | Test prerelease `v0.1.0-rc2` is cut from the checklist fixes. Fundamental suite vs MySQL 8.0.46: 89 match, 6 difference, 3 gap. Report: [fundamental-protocol-suite-2026-12-15-rc2.md](docs/en/reports/fundamental-protocol-suite-2026-12-15-rc2.md). Remaining gaps: RANGE frames, UTF-8 display of `苹果`, SHOW INDEX layout. Accepted differences: VERSION `8.0.33-rusql`, USER host, CONNECTION_ID, SHOW DATABASES system schemas, NOW() by one second. Product queue is still M202–M210. Ultimate MySQL 8.0 goal is **not** complete. |
+| Branch | `cursor/checklist-remaining-gaps-b752` |
+| Next step | Follow-up on `v0.1.0-rc2` (no new tag). Fundamental suite vs MySQL 8.0.46: 94 match, 4 difference, 0 gap. Report: [fundamental-protocol-suite-2026-12-15-rc2-followup.md](docs/en/reports/fundamental-protocol-suite-2026-12-15-rc2-followup.md). The rc2 report stays the previous record (89 / 6 / 3). Remaining differences: `VERSION()` `8.0.33-rusql`, `USER()` host and `CONNECTION_ID()`, errno 1064 parser text, and `SHOW DATABASES` extra `rusql` row. `NOW()` matched this run and can still differ by one second. GitHub issue close/comment is HTTP 403 (`issues=write` is not granted). Product queue is still M202–M210. Ultimate MySQL 8.0 goal is **not** complete. |
 
 ## Ultimate goal
 

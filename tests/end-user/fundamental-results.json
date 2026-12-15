@@ -1,7 +1,7 @@
 {
   "meta": {
-    "when": "2026-12-15 15:27",
-    "sha": "5795ec0",
+    "when": "2026-12-15 16:45",
+    "sha": "6a437b7",
     "client": "mysql  Ver 8.0.46-0ubuntu0.24.04.6 for Linux on x86_64 ((Ubuntu))",
     "rusql_version": "rusql-server 0.1.0-rc2",
     "mysql_version": "8.0.46"
@@ -38,7 +38,7 @@
       "zh": "\u5f53\u524d\u5e93\u3001\u7528\u6237\u548c\u8fde\u63a5\u53f7",
       "sql": "SELECT DATABASE(), USER(), CONNECTION_ID()",
       "rusql": {
-        "stdout": "DATABASE()\tUSER()\tCONNECTION_ID()\nNULL\troot@%\t4",
+        "stdout": "DATABASE()\tUSER()\tCONNECTION_ID()\nNULL\troot@%\t3",
         "stderr": "",
         "alive": true
       },
@@ -158,7 +158,7 @@
       "zh": "\u5217\u51fa\u6570\u636e\u5e93",
       "sql": "SHOW DATABASES",
       "rusql": {
-        "stdout": "Database\ninformation_schema\nrusql\nshop",
+        "stdout": "Database\ninformation_schema\nmysql\nperformance_schema\nrusql\nshop\nsys",
         "stderr": "",
         "alive": true
       },
@@ -1142,8 +1142,8 @@
       "zh": "RANGE \u7a97\u53e3\u5e27",
       "sql": "SELECT id, SUM(id) OVER (ORDER BY id RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS s FROM products",
       "rusql": {
-        "stdout": "",
-        "stderr": "ERROR 1105 (HY000) at line 48: RANGE and GROUPS window frames are not supported",
+        "stdout": "id\ts\n1\t1\n2\t3\n4\t7",
+        "stderr": "",
         "alive": true
       },
       "mysql": {
@@ -1152,10 +1152,10 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "rusql returned errno 1105; MySQL succeeded.",
-        "difference": "MySQL accepted the statement and rusql did not.",
-        "rusql_errno": "1105",
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
+        "rusql_errno": null,
         "mysql_errno": null
       }
     },
@@ -1238,19 +1238,19 @@
       "zh": "NOW()",
       "sql": "SELECT NOW()",
       "rusql": {
-        "stdout": "NOW()\n2026-12-15 07:28:11",
+        "stdout": "NOW()\n2026-12-15 08:46:22",
         "stderr": "",
         "alive": true
       },
       "mysql": {
-        "stdout": "NOW()\n2026-12-15 07:28:12",
+        "stdout": "NOW()\n2026-12-15 08:46:22",
         "stderr": "",
         "alive": true
       },
       "verdict": {
-        "result": "difference",
+        "result": "match",
         "gap": "none",
-        "difference": "Both answered and the response text is not the same.",
+        "difference": "none",
         "rusql_errno": null,
         "mysql_errno": null
       }
@@ -1382,7 +1382,7 @@
       "zh": "\u67e5\u8be2 UTF-8 \u540d\u79f0",
       "sql": "SELECT name FROM products WHERE id = 6",
       "rusql": {
-        "stdout": "name\n\u00e8\u008b\u00b9\u00e6\u009e\u009c",
+        "stdout": "name\n\u82f9\u679c",
         "stderr": "",
         "alive": true
       },
@@ -1392,9 +1392,9 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "Both succeeded and the result rows are not the same.",
-        "difference": "The cell text differs.",
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
         "rusql_errno": null,
         "mysql_errno": null
       }
@@ -1526,7 +1526,7 @@
       "zh": "\u67e5\u770b\u7d22\u5f15",
       "sql": "SHOW INDEX FROM products",
       "rusql": {
-        "stdout": "Table\tNon_unique\tKey_name\tSeq_in_index\tColumn_name\tIndex_type\nshop.products\t0\tPRIMARY\t1\tid\tBTREE\nshop.products\t1\tidx_products_name\t1\tname\tBTREE",
+        "stdout": "Table\tNon_unique\tKey_name\tSeq_in_index\tColumn_name\tCollation\tCardinality\tSub_part\tPacked\tNull\tIndex_type\tComment\tIndex_comment\tVisible\tExpression\nproducts\t0\tPRIMARY\t1\tid\tA\t4\tNULL\tNULL\t\tBTREE\t\t\tYES\tNULL\nproducts\t1\tidx_products_name\t1\tname\tA\t4\tNULL\tNULL\t\tBTREE\t\t\tYES\tNULL",
         "stderr": "",
         "alive": true
       },
@@ -1536,9 +1536,9 @@
         "alive": true
       },
       "verdict": {
-        "result": "difference",
+        "result": "match",
         "gap": "none",
-        "difference": "Both answered and the response text is not the same.",
+        "difference": "none",
         "rusql_errno": null,
         "mysql_errno": null
       }
@@ -2030,7 +2030,7 @@
       "zh": "\u67e5\u8be2\u89c6\u56fe",
       "sql": "SELECT name FROM fruit ORDER BY id",
       "rusql": {
-        "stdout": "name\napple\n\u00e8\u008b\u00b9\u00e6\u009e\u009c",
+        "stdout": "name\napple\n\u82f9\u679c",
         "stderr": "",
         "alive": true
       },
@@ -2040,9 +2040,9 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "Both succeeded and the result rows are not the same.",
-        "difference": "The cell text differs.",
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
         "rusql_errno": null,
         "mysql_errno": null
       }

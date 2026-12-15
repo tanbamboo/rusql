@@ -157,9 +157,18 @@ fn infer_result_columns(session: &Session, sql: &str) -> Result<(Vec<String>, Ve
                                     "Key_name".into(),
                                     "Seq_in_index".into(),
                                     "Column_name".into(),
+                                    "Collation".into(),
+                                    "Cardinality".into(),
+                                    "Sub_part".into(),
+                                    "Packed".into(),
+                                    "Null".into(),
                                     "Index_type".into(),
+                                    "Comment".into(),
+                                    "Index_comment".into(),
+                                    "Visible".into(),
+                                    "Expression".into(),
                                 ],
-                                vec![mysql_type_from_sql_type("VARCHAR"); 6],
+                                vec![mysql_type_from_sql_type("VARCHAR"); 15],
                             ));
                         }
                         if table == TABLE_STATUS_VIRTUAL_TABLE {

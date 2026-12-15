@@ -33,8 +33,10 @@ const AUTH_PLUGIN_CACHING_SHA2: &str = crate::auth::AUTH_PLUGIN_CACHING_SHA2;
 
 const SERVER_STATUS_AUTOCOMMIT: u16 = 0x0002;
 
-/// MySQL character set ID for `utf8mb4` (issue #58 / M35).
+/// MySQL collation id for `utf8mb4_general_ci`.
 pub const CHARSET_UTF8MB4: u8 = 45;
+/// MySQL 8.0 default collation id `utf8mb4_0900_ai_ci`.
+pub const COLLATION_UTF8MB4_0900_AI_CI: u16 = 255;
 
 const SUPPORTED_AUTH_PLUGINS: &[&str] = &[AUTH_PLUGIN_NATIVE, AUTH_PLUGIN_CACHING_SHA2];
 
@@ -110,6 +112,8 @@ pub struct HandshakeSession {
     pub account_host: String,
     pub database: Option<String>,
     pub client_capabilities: u32,
+    /// Collation id from the client handshake (or `COM_CHANGE_USER`).
+    pub charset: u16,
     /// Server scramble from initial handshake (reused for COM_CHANGE_USER).
     pub scramble: [u8; 20],
 }
@@ -231,7 +235,7 @@ impl InitialHandshake {
         payload.extend_from_slice(&self.scramble[..8]);
         payload.push(0);
         payload.extend_from_slice(&(caps as u16).to_le_bytes());
-        payload.push(CHARSET_UTF8MB4);
+        payload.push(COLLATION_UTF8MB4_0900_AI_CI as u8);
         payload.extend_from_slice(&SERVER_STATUS_AUTOCOMMIT.to_le_bytes());
         payload.extend_from_slice(&((caps >> 16) as u16).to_le_bytes());
         payload.push(21);
@@ -291,6 +295,8 @@ pub struct HandshakeResponse {
     pub database: Option<String>,
     pub auth_plugin: Option<String>,
     pub connect_attributes: Vec<(String, String)>,
+    /// Character set byte from the handshake response (`utf8mb4_0900_ai_ci` is 255).
+    pub charset: u8,
 }
 
 impl HandshakeResponse {
@@ -299,7 +305,7 @@ impl HandshakeResponse {
         let mut payload = Vec::new();
         payload.extend_from_slice(&self.capabilities.to_le_bytes());
         payload.extend_from_slice(&16_777_215u32.to_le_bytes());
-        payload.push(255);
+        payload.push(self.charset);
         payload.extend_from_slice(&[0u8; 23]);
         payload.extend_from_slice(self.username.as_bytes());
         payload.push(0);
@@ -347,6 +353,7 @@ impl HandshakeResponse {
             return Err(ProtocolError::invalid_packet());
         }
         let capabilities = u32::from_le_bytes(payload[0..4].try_into().unwrap());
+        let charset = payload[8];
         let mut pos = 4 + 4 + 1 + 23;
         let username = read_null_string(payload, &mut pos)?;
 
@@ -395,6 +402,7 @@ impl HandshakeResponse {
             database,
             auth_plugin,
             connect_attributes,
+            charset,
         })
     }
 }
@@ -651,6 +659,7 @@ where
         account_host: "%".into(),
         database: response.database.clone(),
         client_capabilities: response.capabilities,
+        charset: u16::from(response.charset),
         scramble: handshake.scramble,
     })
 }
@@ -680,6 +689,7 @@ where
         database: Some(request.database.clone()).filter(|d| !d.is_empty()),
         auth_plugin: request.auth_plugin.clone(),
         connect_attributes: vec![],
+        charset: request.charset as u8,
     };
 
     if let Some(ref creds) = config.auth_credentials {
@@ -746,6 +756,7 @@ where
         account_host: "%".into(),
         database: synthetic_response.database,
         client_capabilities: session.client_capabilities,
+        charset: request.charset,
         scramble: session.scramble,
     })
 }
@@ -819,6 +830,7 @@ where
         account_host,
         database: response.database.clone(),
         client_capabilities: response.capabilities,
+        charset: u16::from(response.charset),
         scramble: handshake.scramble,
     })
 }
@@ -861,6 +873,7 @@ where
             account_host: "%".into(),
             database: response.database.clone(),
             client_capabilities: response.capabilities,
+            charset: u16::from(response.charset),
             scramble: handshake.scramble,
         });
     }
@@ -879,6 +892,7 @@ where
             account_host: "%".into(),
             database: response.database.clone(),
             client_capabilities: response.capabilities,
+            charset: u16::from(response.charset),
             scramble: handshake.scramble,
         });
     }
@@ -924,6 +938,7 @@ where
         account_host: "%".into(),
         database: response.database.clone(),
         client_capabilities: response.capabilities,
+        charset: u16::from(response.charset),
         scramble: handshake.scramble,
     })
 }
@@ -1082,8 +1097,8 @@ mod tests {
         let _ = read_null_string(&payload, &mut pos).unwrap();
         pos += 4 + 8 + 1 + 2;
         assert_eq!(
-            payload[pos], CHARSET_UTF8MB4,
-            "handshake charset must be utf8mb4 (45)"
+            payload[pos], COLLATION_UTF8MB4_0900_AI_CI as u8,
+            "handshake charset must be utf8mb4_0900_ai_ci (255)"
         );
     }
 
@@ -1123,6 +1138,7 @@ mod tests {
             database: None,
             auth_plugin: Some(AUTH_PLUGIN_NATIVE.into()),
             connect_attributes: vec![],
+            charset: 255,
         };
         let encoded = resp.encode_payload();
         let decoded = HandshakeResponse::decode_payload(&encoded).unwrap();
@@ -1175,6 +1191,7 @@ mod tests {
             database: None,
             auth_plugin: Some(AUTH_PLUGIN_CACHING_SHA2.into()),
             connect_attributes: vec![],
+            charset: 255,
         };
         let resp_payload = response.encode_payload();
         let framed = PacketWriter::encode(1, &resp_payload);
@@ -1222,6 +1239,7 @@ mod tests {
             database: None,
             auth_plugin: Some(AUTH_PLUGIN_CACHING_SHA2.into()),
             connect_attributes: vec![],
+            charset: 255,
         };
         client
             .write_all(&PacketWriter::encode(1, &response.encode_payload()))
@@ -1267,6 +1285,7 @@ mod tests {
             database: None,
             auth_plugin: Some(AUTH_PLUGIN_CACHING_SHA2.into()),
             connect_attributes: vec![],
+            charset: 255,
         };
         client
             .write_all(&PacketWriter::encode(1, &response.encode_payload()))
@@ -1327,6 +1346,7 @@ mod tests {
             database: None,
             auth_plugin: Some(AUTH_PLUGIN_CACHING_SHA2.into()),
             connect_attributes: vec![],
+            charset: 255,
         };
         let encoded = login.encode_payload();
         assert!(encoded.len() > SSL_REQUEST_PAYLOAD_LEN);

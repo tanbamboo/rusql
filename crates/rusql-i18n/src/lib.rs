@@ -1254,14 +1254,14 @@ mod tests {
             .contains("INTERSECT ALL"));
         set_locale("en-US");
         let frame_en = messages::sql_window_frame_unsupported();
-        assert!(frame_en.to_ascii_uppercase().contains("RANGE") || frame_en.contains("GROUPS"));
+        assert!(frame_en.to_ascii_uppercase().contains("GROUPS"));
         let illegal_en = messages::sql_window_frame_illegal();
         assert!(illegal_en.to_ascii_lowercase().contains("frame"));
         let offset_en = messages::sql_window_frame_offset_invalid();
         assert!(offset_en.to_ascii_lowercase().contains("integer"));
         set_locale("zh-CN");
         let frame_zh = messages::sql_window_frame_unsupported();
-        assert!(frame_zh.contains("RANGE") || frame_zh.contains("框架"));
+        assert!(frame_zh.contains("GROUPS") || frame_zh.contains("框架"));
         let illegal_zh = messages::sql_window_frame_illegal();
         assert!(!illegal_zh.is_empty());
         let offset_zh = messages::sql_window_frame_offset_invalid();

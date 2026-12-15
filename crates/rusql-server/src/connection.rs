@@ -33,9 +33,9 @@ use rusql_protocol::{
     ok_packet_for_client, parse_command, parse_stmt_execute, password_contradicts_history,
     password_lifetime_elapsed, password_satisfies_policy, read_packet, semi_sync_slave_requested,
     stmt_eof_packet_for_client, stmt_field_definition, stmt_prepare_ok, text_resultset_for_client,
-    write_packets, AuthLookupResult, ChangeUserRequest, ClientCommand, HandshakeConfig,
-    HandshakeSession, HistorySample, ProtocolError, ValidatePasswordLevel,
-    ValidatePasswordSettings, BINLOG_DUMP_NON_BLOCK, COM_QUIT,
+    text_resultset_for_client_collation, write_packets, AuthLookupResult, ChangeUserRequest,
+    ClientCommand, HandshakeConfig, HandshakeSession, HistorySample, ProtocolError,
+    ValidatePasswordLevel, ValidatePasswordSettings, BINLOG_DUMP_NON_BLOCK, COM_QUIT,
     ER_CREDENTIALS_CONTRADICT_TO_HISTORY, ER_MUST_CHANGE_PASSWORD, ER_NOT_VALID_PASSWORD,
     ER_PLUGIN_IS_NOT_LOADED, MYSQL_TYPE_VAR_STRING, RPL_SEMI_SYNC_MASTER_PLUGIN,
     RPL_SEMI_SYNC_SLAVE_VAR,
@@ -465,6 +465,7 @@ where
     } else {
         session.database_selected = false;
     }
+    session.result_collation = if hs.charset == 0 { 255 } else { hs.charset };
     session.process_list = Some(registry.clone());
     session.user_locks = user_locks;
     let programs = Arc::new(AsyncRwLock::new(
@@ -587,6 +588,11 @@ where
                 .await
                 {
                     Ok(updated) => {
+                        session.result_collation = if updated.charset == 0 {
+                            255
+                        } else {
+                            updated.charset
+                        };
                         hs = updated;
                         *audit_user.lock().unwrap_or_else(|e| e.into_inner()) =
                             session.user.clone();
@@ -2214,7 +2220,12 @@ where
                 let payloads = if let Some(types) = binary_column_types {
                     binary_resultset_for_client(&columns, types, &rows, client_caps)
                 } else {
-                    text_resultset_for_client(&columns, &rows, client_caps)
+                    text_resultset_for_client_collation(
+                        &columns,
+                        &rows,
+                        client_caps,
+                        session.result_collation,
+                    )
                 };
                 write_packets(stream, seq, &payloads).await?;
                 seq = seq.wrapping_add(payloads.len() as u8);
@@ -11719,23 +11730,57 @@ mod tests {
         }
 
         match client
-            .query("SELECT ROW_NUMBER() OVER (ORDER BY id RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM t")
+            .query("SELECT id, SUM(id) OVER (ORDER BY id RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS s FROM t ORDER BY id")
             .await
         {
-            QueryResponse::Err { message, .. } => {
-                let lower = message.to_ascii_lowercase();
-                assert!(
-                    lower.contains("range")
-                        || lower.contains("groups")
-                        || lower.contains("frame")
-                        || message.contains("框架"),
-                    "RANGE must error, got {message}"
+            QueryResponse::Rows { rows, .. } => {
+                assert_eq!(
+                    rows,
+                    vec![
+                        vec!["1".to_string(), "1".to_string()],
+                        vec!["2".to_string(), "3".to_string()],
+                        vec!["3".to_string(), "6".to_string()],
+                        vec!["4".to_string(), "10".to_string()],
+                    ]
                 );
             }
-            other => panic!("expected RANGE error, got {other:?}"),
+            other => panic!("expected RANGE running sum, got {other:?}"),
         }
 
         client.quit().await;
+        let _ = std::fs::remove_dir_all(&server.data_dir);
+    }
+
+    /// Official mysql client must print UTF-8 `苹果` without a latin1 conversion.
+    #[tokio::test]
+    async fn official_mysql_client_prints_utf8_apple() {
+        if !oracle_mysql_cli_enabled() {
+            return;
+        }
+        let server = TestServer::start("utf8_apple").await;
+        let port = server.addr.port().to_string();
+        let output = mysql_cli_output(
+            &port,
+            &[
+                "--default-character-set=auto",
+                "-N",
+                "-B",
+                "-e",
+                "CREATE TABLE fruit (name VARCHAR(32)); INSERT INTO fruit VALUES ('苹果'); SELECT name FROM fruit;",
+            ],
+        )
+        .await;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success(),
+            "mysql client failed: {stderr} {stdout}"
+        );
+        assert!(
+            stdout.contains('苹'),
+            "expected 苹果, got {stdout:?} stderr {stderr}"
+        );
+        assert!(!stdout.contains('è'), "latin1 mojibake in {stdout:?}");
         let _ = std::fs::remove_dir_all(&server.data_dir);
     }
 

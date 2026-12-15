@@ -372,6 +372,9 @@ impl Default for HeapEngine {
             DEFAULT_SCHEMA.to_string(),
             DatabaseMeta::documented_default(),
         );
+        for name in ["mysql", "performance_schema", "sys"] {
+            databases.insert((*name).to_string(), DatabaseMeta::documented_default());
+        }
         Self {
             databases,
             tables: HashMap::new(),
