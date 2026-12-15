@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Last updated | 2026-12-14 |
+| Last updated | 2026-12-15 |
 | Branch | `main` |
 | Next step | Developer preview is the deliverable (`v0.1.0-preview`). Open queue is M202–M210 only (9 issues). Next sequenced product issue is M202 ([#355](https://github.com/tanbamboo/rusql/issues/355)) — already `agent-ready` + `needs-human`. Do not mass-label later Phase Z. Path: [public-release-roadmap.md](docs/en/specs/public-release-roadmap.md). Ultimate MySQL 8.0 goal is **not** complete until M209+M210. |
 
@@ -82,6 +82,7 @@ node scripts/mysql-diff.mjs
 
 ## Notes
 
+- **2026-12-15 protocol test** — Official `mysql` 8.0.46 vs Docker MySQL 8.0.46: `mysql-diff` **782/782** steps, 133 suites, 0 mismatches (09:10–09:13 CST). That green result is one statement per new connection (`--wal-sync none`). A same-session CLI pass with default `--wal-sync always` still shows user-visible gaps: `BEGIN` then `INSERT`/`UPDATE` on a non-default database is errno **1146**; `CREATE TABLE IF NOT EXISTS` when the table exists is errno **1146**; `information_schema.SCHEMATA` ignores the select list and `WHERE`; `information_schema.TABLES` omitted `appdb` tables; `JSON_TABLE` returned a column named `1`. Report: [end-user-protocol-test-2026-12-15.md](docs/en/reports/end-user-protocol-test-2026-12-15.md) (+ zh-CN). The ultimate goal is **not** complete.
 - `--audit-log` is off unless the path is set. The file is JSON lines, not the Oracle `audit_log` plugin. `status` 0 is a response without an ERR packet. Failed handshakes are not logged. `COM_STMT_EXECUTE` is not a query line. No rotation.
 - Expired accounts can still authenticate. `COM_QUERY` is errno **1820** until that account changes its password. `validate_password` stays `OFF` unless `SET GLOBAL validate_password.policy` is `LOW`, `MEDIUM`, or `STRONG`. History lives on the account row in `mysql.user.json` (cap 64). Not `PASSWORD REQUIRE CURRENT`.
 - Roles are not login accounts. The same `user`@`host` cannot be both. Only `CREATE ROLE` names can be granted as roles (errno **3523** otherwise). `SET ROLE DEFAULT` activates nothing in this slice. `SELECT` with an empty `FROM`, including `CURRENT_ROLE()`, does not require a table privilege.
