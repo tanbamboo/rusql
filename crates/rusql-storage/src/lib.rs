@@ -642,6 +642,23 @@ impl HeapEngine {
     }
 }
 
+fn column_default_fill(column: &rusql_core::ColumnDef) -> String {
+    let Some(def) = &column.default else {
+        return String::new();
+    };
+    let text = def.expression_sql.trim();
+    if text.eq_ignore_ascii_case("null") {
+        return String::new();
+    }
+    if text.len() >= 2
+        && ((text.starts_with('\'') && text.ends_with('\''))
+            || (text.starts_with('"') && text.ends_with('"')))
+    {
+        return text[1..text.len() - 1].replace("''", "'");
+    }
+    text.to_string()
+}
+
 impl StorageEngine for HeapEngine {
     fn create_table(&mut self, meta: TableMeta) -> Result<(), StorageError> {
         if !self.databases.contains_key(&meta.schema) {
@@ -1144,8 +1161,14 @@ impl StorageEngine for HeapEngine {
                 "cannot drop default database '{name}'"
             )));
         }
-        if self.meta.values().any(|m| m.schema == name) {
-            return Err(StorageError::database_not_empty(name));
+        let keys: Vec<String> = self
+            .meta
+            .iter()
+            .filter(|(_, m)| m.schema == name)
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in keys {
+            StorageEngine::drop_table(self, &key)?;
         }
         self.databases.remove(name);
         Ok(())
@@ -1174,10 +1197,11 @@ impl StorageEngine for HeapEngine {
                 column.name
             )));
         }
+        let fill = column_default_fill(&column);
         meta.columns.push(column);
         if let Some(rows) = self.tables.get_mut(table) {
             for row in rows.iter_mut() {
-                row.push(String::new());
+                row.push(fill.clone());
             }
         }
         Ok(())

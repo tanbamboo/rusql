@@ -22,8 +22,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CASES_PATH = ROOT / "tests" / "end-user" / "fundamental.json"
 JSON_OUT = ROOT / "tests" / "end-user" / "fundamental-results.json"
-EN_OUT = ROOT / "docs" / "en" / "reports" / "fundamental-protocol-suite-2026-12-15.md"
-ZH_OUT = ROOT / "docs" / "zh-CN" / "reports" / "fundamental-protocol-suite-2026-12-15.md"
+EN_OUT = ROOT / "docs" / "en" / "reports" / "fundamental-protocol-suite-2026-12-15-rc2.md"
+ZH_OUT = ROOT / "docs" / "zh-CN" / "reports" / "fundamental-protocol-suite-2026-12-15-rc2.md"
 RUSQL = ROOT / "target" / "release" / "rusql-server"
 MYSQL_PORT = 3326
 RUSQL_PORT = 3325
@@ -343,17 +343,19 @@ def render(cases: list[dict], meta: dict, lang: str) -> str:
     title_key = "en" if lang == "en" else "zh"
     if lang == "en":
         lines = [
-            "# Fundamental MySQL protocol checklist — 2026-12-15",
+            "# Fundamental MySQL protocol checklist — 2026-12-15 rc2",
             "",
             "**Audience:** someone comparing rusql with MySQL by sending ordinary SQL through the official `mysql` client.",
             "",
-            "**简体中文:** [fundamental-protocol-suite-2026-12-15.md](../../zh-CN/reports/fundamental-protocol-suite-2026-12-15.md)",
+            "**简体中文:** [fundamental-protocol-suite-2026-12-15-rc2.md](../../zh-CN/reports/fundamental-protocol-suite-2026-12-15-rc2.md)",
+            "",
+            "This is the `v0.1.0-rc2` rerun. The first run is [fundamental-protocol-suite-2026-12-15.md](fundamental-protocol-suite-2026-12-15.md).",
             "",
             "This checklist is independent of rusql's `mysql-diff` fixture. It is one session per server: each statement runs on the same connection as the statements above it, which is how a person or a migration script uses MySQL. Every case below shows both responses.",
             "",
             f"**Scope:** {len(cases)} statements covering session identity, databases, tables, everyday types, inserts and updates, filters, joins, aggregates, a CTE, one window, functions, keys, transactions, a foreign key, a view, prepared statements, `information_schema`, and cleanup. Not in this list: replication, GIS, fulltext, roles, TLS, stored procedures, and plugins.",
             "",
-            "**Connection break:** inserting the UTF-8 name `苹果` panicked rusql in `crates/rusql-server/src/audit.rs` (a byte index fell inside the character `果`). The official client reported errno 2013. The runner started rusql again on the same data directory and sent `USE shop` on a new connection before the next statement. MySQL's connection stayed up, so MySQL error line numbers keep climbing while rusql's line numbers start again.",
+            "**Connection:** this rerun does not restart rusql unless a statement still closes the connection. The first run panicked on the UTF-8 name `苹果`; that panic is fixed in this build.",
             "",
             f"**Environment:** {meta['when']} Asia/Shanghai. rusql `{meta['rusql_version']}` on port {RUSQL_PORT}, default WAL sync. MySQL `{meta['mysql_version']}`. Client `{meta['client']}`. git `{meta['sha']}`.",
             "",
@@ -370,17 +372,19 @@ def render(cases: list[dict], meta: dict, lang: str) -> str:
         ]
     else:
         lines = [
-            "# 基础 MySQL 协议清单 — 2026-12-15",
+            "# 基础 MySQL 协议清单 — 2026-12-15 rc2",
             "",
             "**读者：** 用官方 `mysql` 客户端发送普通 SQL，把 rusql 和 MySQL 放在一起看的人。",
             "",
-            "**English:** [fundamental-protocol-suite-2026-12-15.md](../../en/reports/fundamental-protocol-suite-2026-12-15.md)",
+            "**English:** [fundamental-protocol-suite-2026-12-15-rc2.md](../../en/reports/fundamental-protocol-suite-2026-12-15-rc2.md)",
+            "",
+            "这是 `v0.1.0-rc2` 的复测。第一次结果见 [fundamental-protocol-suite-2026-12-15.md](fundamental-protocol-suite-2026-12-15.md)。",
             "",
             "这份清单独立于 rusql 的 `mysql-diff` 夹具。每台服务器一条会话：每条语句都在前面那些语句的同一条连接上执行，这是人和迁移脚本使用 MySQL 的方式。下面每个用例都给出两边的响应。",
             "",
             f"**范围：** {len(cases)} 条语句，覆盖会话身份、数据库、表、常用类型、插入和更新、过滤、连接、聚合、CTE、一个窗口、函数、键、事务、外键、视图、准备语句、`information_schema` 和清理。这份清单不含：复制、GIS、全文、角色、TLS、存储过程和插件。",
             "",
-            "**连接中断：** 插入 UTF-8 名称 `苹果` 时，rusql 在 `crates/rusql-server/src/audit.rs` panic（字节下标落在字符「果」内部）。官方客户端报 errno 2013。运行器用同一数据目录重新启动 rusql，并在下一条语句之前在新连接上发送 `USE shop`。MySQL 的连接没有中断，所以 MySQL 的错误行号继续累加，rusql 的行号从新连接重新计数。",
+            "**连接：** 这次复测不会因为语句关掉连接而重启 rusql，除非仍然发生断连。第一次运行在 UTF-8 名称 `苹果` 上 panic；这个构建已修复。",
             "",
             f"**环境：** {meta['when']} 北京时间。rusql `{meta['rusql_version']}`，端口 {RUSQL_PORT}，默认 WAL 同步。MySQL `{meta['mysql_version']}`。客户端 `{meta['client']}`。git `{meta['sha']}`。",
             "",

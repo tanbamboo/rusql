@@ -41,6 +41,7 @@ sql:
   flush_not_supported: "此版本的 MySQL 尚不支持 'FLUSH %{option}'"
   flush_privileges_reload_failed: "重新加载权限表失败"
   duplicate_entry: "键 '%{key}' 出现重复值 '%{value}'"
+  column_cannot_be_null: "列 '%{name}' 不能为 null"
   drop_index_not_found: "无法 DROP '%{index}'；请确认列/键存在"
   unknown_system_variable: "未知的系统变量 '%{name}'"
   set_global_rejected: "变量 '%{name}' 是 SESSION 变量，不能与 SET GLOBAL 一起使用"

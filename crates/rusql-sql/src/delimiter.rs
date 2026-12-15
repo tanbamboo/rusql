@@ -67,7 +67,10 @@ pub fn parse_delimiter_command(sql: &str) -> Option<String> {
     let start = sql.find(|c: char| !c.is_whitespace())?;
     let rest = &sql[start..];
     const KW: &str = "DELIMITER";
-    if rest.len() < KW.len() || !rest[..KW.len()].eq_ignore_ascii_case(KW) {
+    if rest.len() < KW.len()
+        || !rest.is_char_boundary(KW.len())
+        || !rest[..KW.len()].eq_ignore_ascii_case(KW)
+    {
         return None;
     }
     match rest[KW.len()..].chars().next() {
@@ -170,6 +173,7 @@ mod tests {
             Some("$$")
         );
         assert!(parse_delimiter_command("SELECT 1").is_none());
+        assert!(parse_delimiter_command("SELECT '苹果'").is_none());
     }
 
     #[test]

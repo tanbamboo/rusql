@@ -8,6 +8,8 @@ This guide describes **what works today** on `main` and how to verify it.
 
 Full matrix (what works, what is a stub, what is missing, and when you might use rusql): [rusql vs MySQL test report](reports/rusql-vs-mysql.md).
 
+Test prerelease **0.1.0-rc2** (not a drop-in): `rusql-server --version` prints `0.1.0-rc2`, and `SELECT VERSION()` stays `8.0.33-rusql`. The fundamental protocol checklist rerun is [fundamental-protocol-suite-2026-12-15-rc2.md](reports/fundamental-protocol-suite-2026-12-15-rc2.md). `DATABASE()` is NULL until `USE` or a handshake database. `BEGIN` keeps the current schema. `NOT NULL`, `UNIQUE`, `CREATE TABLE IF NOT EXISTS`, `DROP VIEW`, and `DROP DATABASE` follow the MySQL errno for those cases. `SUM` / `MIN` / `MAX` and `COUNT(*)` on an empty table return a row. `ORDER BY` can name a source column that is not in the select list. Remaining gaps in that rerun: `RANGE` window frames, UTF-8 result text for `苹果`, and `SHOW INDEX` column layout. `NOW()` can differ by one second. `SHOW DATABASES` lists `information_schema` and `rusql` plus databases you create. It does not invent `mysql`, `performance_schema`, or `sys`.
+
 ## Prerequisites
 
 - Rust 1.75+ ([rustup](https://rustup.rs))

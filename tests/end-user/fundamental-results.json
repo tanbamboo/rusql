@@ -1,9 +1,9 @@
 {
   "meta": {
-    "when": "2026-12-15 10:57",
-    "sha": "c2d388a",
+    "when": "2026-12-15 15:27",
+    "sha": "5795ec0",
     "client": "mysql  Ver 8.0.46-0ubuntu0.24.04.6 for Linux on x86_64 ((Ubuntu))",
-    "rusql_version": "rusql-server 0.1.0",
+    "rusql_version": "rusql-server 0.1.0-rc2",
     "mysql_version": "8.0.46"
   },
   "cases": [
@@ -38,7 +38,7 @@
       "zh": "\u5f53\u524d\u5e93\u3001\u7528\u6237\u548c\u8fde\u63a5\u53f7",
       "sql": "SELECT DATABASE(), USER(), CONNECTION_ID()",
       "rusql": {
-        "stdout": "DATABASE()\tUSER()\tCONNECTION_ID()\nrusql\troot@%\t3",
+        "stdout": "DATABASE()\tUSER()\tCONNECTION_ID()\nNULL\troot@%\t4",
         "stderr": "",
         "alive": true
       },
@@ -158,7 +158,7 @@
       "zh": "\u5217\u51fa\u6570\u636e\u5e93",
       "sql": "SHOW DATABASES",
       "rusql": {
-        "stdout": "Database\nrusql\nshop",
+        "stdout": "Database\ninformation_schema\nrusql\nshop",
         "stderr": "",
         "alive": true
       },
@@ -254,7 +254,7 @@
       "zh": "\u67e5\u770b\u8868\u7ed3\u6784",
       "sql": "DESCRIBE products",
       "rusql": {
-        "stdout": "Field\tType\tNull\tKey\tDefault\tExtra\nid\tint\tNO\tPRI\tNULL\tNULL\nname\tvarchar(32)\tNO\tNULL\tNULL\tNULL\nprice\tdecimal(10,2)\tNO\tNULL\tNULL\tNULL\ncategory\tvarchar(16)\tYES\tNULL\t'misc'\tNULL\nnote\tvarchar(64)\tYES\tNULL\tNULL\tNULL",
+        "stdout": "Field\tType\tNull\tKey\tDefault\tExtra\nid\tint\tNO\tPRI\tNULL\t\nname\tvarchar(32)\tNO\t\tNULL\t\nprice\tdecimal(10,2)\tNO\t\tNULL\t\ncategory\tvarchar(16)\tYES\t\tmisc\t\nnote\tvarchar(64)\tYES\t\tNULL\t",
         "stderr": "",
         "alive": true
       },
@@ -264,9 +264,9 @@
         "alive": true
       },
       "verdict": {
-        "result": "difference",
+        "result": "match",
         "gap": "none",
-        "difference": "Both answered and the response text is not the same.",
+        "difference": "none",
         "rusql_errno": null,
         "mysql_errno": null
       }
@@ -278,7 +278,7 @@
       "zh": "\u67e5\u770b\u5efa\u8868\u8bed\u53e5",
       "sql": "SHOW CREATE TABLE products",
       "rusql": {
-        "stdout": "Table\tCreate Table\nproducts\tCREATE TABLE `products` (`id` INT NOT NULL PRIMARY KEY, `name` VARCHAR(32) NOT NULL, `price` DECIMAL(10,2) NOT NULL, `category` VARCHAR(16) DEFAULT 'misc', `note` VARCHAR(64))",
+        "stdout": "Table\tCreate Table\nproducts\tCREATE TABLE `products` (\n  `id` int NOT NULL,\n  `name` varchar(32) NOT NULL,\n  `price` decimal(10,2) NOT NULL,\n  `category` varchar(16) DEFAULT 'misc',\n  `note` varchar(64) DEFAULT NULL,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
         "stderr": "",
         "alive": true
       },
@@ -288,9 +288,9 @@
         "alive": true
       },
       "verdict": {
-        "result": "difference",
+        "result": "match",
         "gap": "none",
-        "difference": "Both answered and the response text is not the same.",
+        "difference": "none",
         "rusql_errno": null,
         "mysql_errno": null
       }
@@ -303,7 +303,7 @@
       "sql": "CREATE TABLE IF NOT EXISTS products (id INT PRIMARY KEY)",
       "rusql": {
         "stdout": "",
-        "stderr": "ERROR 1146 (HY000) at line 13: table 'products' already exists",
+        "stderr": "",
         "alive": true
       },
       "mysql": {
@@ -312,10 +312,10 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "rusql returned errno 1146; MySQL succeeded.",
-        "difference": "MySQL accepted the statement and rusql did not.",
-        "rusql_errno": "1146",
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
+        "rusql_errno": null,
         "mysql_errno": null
       }
     },
@@ -494,8 +494,8 @@
       "zh": "IN \u8fc7\u6ee4",
       "sql": "SELECT name FROM products WHERE id IN (1, 3) ORDER BY id",
       "rusql": {
-        "stdout": "",
-        "stderr": "ERROR 1105 (HY000) at line 21: unknown ORDER BY column 'id'",
+        "stdout": "name\napple\nsalt",
+        "stderr": "",
         "alive": true
       },
       "mysql": {
@@ -504,10 +504,10 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "rusql returned errno 1105; MySQL succeeded.",
-        "difference": "MySQL accepted the statement and rusql did not.",
-        "rusql_errno": "1105",
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
+        "rusql_errno": null,
         "mysql_errno": null
       }
     },
@@ -542,8 +542,8 @@
       "zh": "\u6392\u5e8f\u3001LIMIT \u548c OFFSET",
       "sql": "SELECT name FROM products ORDER BY price DESC LIMIT 1 OFFSET 1",
       "rusql": {
-        "stdout": "",
-        "stderr": "ERROR 1105 (HY000) at line 23: unknown ORDER BY column 'price'",
+        "stdout": "name\napple",
+        "stderr": "",
         "alive": true
       },
       "mysql": {
@@ -552,10 +552,10 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "rusql returned errno 1105; MySQL succeeded.",
-        "difference": "MySQL accepted the statement and rusql did not.",
-        "rusql_errno": "1105",
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
+        "rusql_errno": null,
         "mysql_errno": null
       }
     },
@@ -566,8 +566,8 @@
       "zh": "\u5217\u522b\u540d\u548c\u7b97\u672f",
       "sql": "SELECT name AS item, price * 2 AS doubled FROM products WHERE id = 1",
       "rusql": {
-        "stdout": "",
-        "stderr": "ERROR 1105 (HY000) at line 24: arithmetic on non-numeric",
+        "stdout": "item\tdoubled\napple\t3.00",
+        "stderr": "",
         "alive": true
       },
       "mysql": {
@@ -576,10 +576,10 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "rusql returned errno 1105; MySQL succeeded.",
-        "difference": "MySQL accepted the statement and rusql did not.",
-        "rusql_errno": "1105",
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
+        "rusql_errno": null,
         "mysql_errno": null
       }
     },
@@ -710,8 +710,8 @@
       "zh": "IS NULL \u8fc7\u6ee4",
       "sql": "SELECT name FROM products WHERE note IS NULL ORDER BY id",
       "rusql": {
-        "stdout": "",
-        "stderr": "ERROR 1105 (HY000) at line 30: unknown ORDER BY column 'id'",
+        "stdout": "name\napple\nbread\nmilk",
+        "stderr": "",
         "alive": true
       },
       "mysql": {
@@ -720,10 +720,10 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "rusql returned errno 1105; MySQL succeeded.",
-        "difference": "MySQL accepted the statement and rusql did not.",
-        "rusql_errno": "1105",
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
+        "rusql_errno": null,
         "mysql_errno": null
       }
     },
@@ -735,7 +735,7 @@
       "sql": "INSERT INTO products (id, name, price) VALUES (1, 'pear', 1.00)",
       "rusql": {
         "stdout": "",
-        "stderr": "ERROR 1062 (HY000) at line 31: Duplicate entry '1' for key 'PRIMARY'",
+        "stderr": "ERROR 1062 (23000) at line 31: Duplicate entry '1' for key 'products.PRIMARY'",
         "alive": true
       },
       "mysql": {
@@ -744,9 +744,9 @@
         "alive": true
       },
       "verdict": {
-        "result": "difference",
+        "result": "match",
         "gap": "none",
-        "difference": "Both rejected the statement with the same errno and different text.",
+        "difference": "none",
         "rusql_errno": "1062",
         "mysql_errno": "1062"
       }
@@ -759,7 +759,7 @@
       "sql": "INSERT INTO products (id, name, price) VALUES (5, NULL, 1.00)",
       "rusql": {
         "stdout": "",
-        "stderr": "",
+        "stderr": "ERROR 1048 (23000) at line 32: Column 'name' cannot be null",
         "alive": true
       },
       "mysql": {
@@ -768,10 +768,10 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "rusql accepted the statement; MySQL returned errno 1048.",
-        "difference": "MySQL rejected a statement rusql ran.",
-        "rusql_errno": null,
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
+        "rusql_errno": "1048",
         "mysql_errno": "1048"
       }
     },
@@ -783,7 +783,7 @@
       "sql": "SELECT * FROM no_such_table",
       "rusql": {
         "stdout": "",
-        "stderr": "ERROR 1146 (HY000) at line 33: Table 'shop.no_such_table' doesn't exist",
+        "stderr": "ERROR 1146 (42S02) at line 33: Table 'shop.no_such_table' doesn't exist",
         "alive": true
       },
       "mysql": {
@@ -792,9 +792,9 @@
         "alive": true
       },
       "verdict": {
-        "result": "difference",
+        "result": "match",
         "gap": "none",
-        "difference": "Both rejected the statement with the same errno and different text.",
+        "difference": "none",
         "rusql_errno": "1146",
         "mysql_errno": "1146"
       }
@@ -807,7 +807,7 @@
       "sql": "NOT SQL AT ALL",
       "rusql": {
         "stdout": "",
-        "stderr": "ERROR 1064 (HY000) at line 34: SQL parse error: sql parser error: Expected: an SQL statement, found: NOT at Line: 1, Column: 1",
+        "stderr": "ERROR 1064 (42000) at line 34: SQL parse error: sql parser error: Expected: an SQL statement, found: NOT at Line: 1, Column: 1",
         "alive": true
       },
       "mysql": {
@@ -926,7 +926,7 @@
       "zh": "\u6309\u7c7b\u522b\u8ba1\u6570",
       "sql": "SELECT category, COUNT(*) AS n FROM products GROUP BY category ORDER BY category",
       "rusql": {
-        "stdout": "category\tn\nbakery\t1\ndairy\t1\nfruit\t1\nmisc\t1",
+        "stdout": "category\tn\nbakery\t1\ndairy\t1\nfruit\t1",
         "stderr": "",
         "alive": true
       },
@@ -936,9 +936,9 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "Both succeeded and the result rows are not the same.",
-        "difference": "The cell text differs.",
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
         "rusql_errno": null,
         "mysql_errno": null
       }
@@ -950,8 +950,8 @@
       "zh": "\u7528 HAVING \u8fc7\u6ee4\u5206\u7ec4",
       "sql": "SELECT category FROM products GROUP BY category HAVING COUNT(*) >= 1 ORDER BY category",
       "rusql": {
-        "stdout": "",
-        "stderr": "ERROR 1105 (HY000) at line 40: unknown HAVING aggregate 'COUNT(*)'",
+        "stdout": "category\nbakery\ndairy\nfruit",
+        "stderr": "",
         "alive": true
       },
       "mysql": {
@@ -960,10 +960,10 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "rusql returned errno 1105; MySQL succeeded.",
-        "difference": "MySQL accepted the statement and rusql did not.",
-        "rusql_errno": "1105",
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
+        "rusql_errno": null,
         "mysql_errno": null
       }
     },
@@ -974,8 +974,8 @@
       "zh": "SUM\u3001AVG\u3001MIN\u3001MAX",
       "sql": "SELECT SUM(price) AS total, MIN(price) AS lo, MAX(price) AS hi FROM products",
       "rusql": {
-        "stdout": "",
-        "stderr": "ERROR 1105 (HY000) at line 41: unsupported function: SUM",
+        "stdout": "total\tlo\thi\n7.00\t1.75\t3.25",
+        "stderr": "",
         "alive": true
       },
       "mysql": {
@@ -984,10 +984,10 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "rusql returned errno 1105; MySQL succeeded.",
-        "difference": "MySQL accepted the statement and rusql did not.",
-        "rusql_errno": "1105",
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
+        "rusql_errno": null,
         "mysql_errno": null
       }
     },
@@ -1118,7 +1118,7 @@
       "zh": "ROW_NUMBER \u7a97\u53e3",
       "sql": "SELECT name, ROW_NUMBER() OVER (ORDER BY price) AS rn FROM products ORDER BY rn",
       "rusql": {
-        "stdout": "name\trn\nNULL\t1\napple\t2\nmilk\t3\nbread\t4",
+        "stdout": "name\trn\napple\t1\nmilk\t2\nbread\t3",
         "stderr": "",
         "alive": true
       },
@@ -1128,9 +1128,9 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "Both succeeded and the result rows are not the same.",
-        "difference": "The cell text differs.",
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
         "rusql_errno": null,
         "mysql_errno": null
       }
@@ -1238,12 +1238,12 @@
       "zh": "NOW()",
       "sql": "SELECT NOW()",
       "rusql": {
-        "stdout": "NOW()\n2026-12-15 02:58:04",
+        "stdout": "NOW()\n2026-12-15 07:28:11",
         "stderr": "",
         "alive": true
       },
       "mysql": {
-        "stdout": "NOW()\n2026-12-15 02:58:05",
+        "stdout": "NOW()\n2026-12-15 07:28:12",
         "stderr": "",
         "alive": true
       },
@@ -1310,7 +1310,7 @@
       "zh": "\u8bfb\u51fa\u7c7b\u578b\u884c",
       "sql": "SELECT id, qty, flag, score, body, when_on, at_time, payload FROM kinds",
       "rusql": {
-        "stdout": "id\tqty\tflag\tscore\tbody\twhen_on\tat_time\tpayload\n1\t42\t1\t1.5\tnote\t2026-12-15\t2026-12-15 10:00:00\t{\"a\":1}",
+        "stdout": "id\tqty\tflag\tscore\tbody\twhen_on\tat_time\tpayload\n1\t42\t1\t1.5\tnote\t2026-12-15\t2026-12-15 10:00:00\t{\"a\": 1}",
         "stderr": "",
         "alive": true
       },
@@ -1320,9 +1320,9 @@
         "alive": true
       },
       "verdict": {
-        "result": "difference",
+        "result": "match",
         "gap": "none",
-        "difference": "Both answered and the response text is not the same.",
+        "difference": "none",
         "rusql_errno": null,
         "mysql_errno": null
       }
@@ -1359,7 +1359,7 @@
       "sql": "INSERT INTO products (id, name, price, category) VALUES (6, '\u82f9\u679c', 2.50, 'fruit')",
       "rusql": {
         "stdout": "",
-        "stderr": "ERROR 2013 (HY000) at line 57: Lost connection to MySQL server during query",
+        "stderr": "",
         "alive": true
       },
       "mysql": {
@@ -1368,10 +1368,10 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "rusql closed the connection while running this statement.",
-        "difference": "MySQL accepted the statement and rusql did not.",
-        "rusql_errno": "2013",
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
+        "rusql_errno": null,
         "mysql_errno": null
       }
     },
@@ -1382,7 +1382,7 @@
       "zh": "\u67e5\u8be2 UTF-8 \u540d\u79f0",
       "sql": "SELECT name FROM products WHERE id = 6",
       "rusql": {
-        "stdout": "",
+        "stdout": "name\n\u00e8\u008b\u00b9\u00e6\u009e\u009c",
         "stderr": "",
         "alive": true
       },
@@ -1526,8 +1526,8 @@
       "zh": "\u67e5\u770b\u7d22\u5f15",
       "sql": "SHOW INDEX FROM products",
       "rusql": {
-        "stdout": "",
-        "stderr": "ERROR 1146 (HY000) at line 8: Table 'shop.__rusql_show_index' doesn't exist",
+        "stdout": "Table\tNon_unique\tKey_name\tSeq_in_index\tColumn_name\tIndex_type\nshop.products\t0\tPRIMARY\t1\tid\tBTREE\nshop.products\t1\tidx_products_name\t1\tname\tBTREE",
+        "stderr": "",
         "alive": true
       },
       "mysql": {
@@ -1536,10 +1536,10 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "rusql returned errno 1146; MySQL succeeded.",
-        "difference": "MySQL accepted the statement and rusql did not.",
-        "rusql_errno": "1146",
+        "result": "difference",
+        "gap": "none",
+        "difference": "Both answered and the response text is not the same.",
+        "rusql_errno": null,
         "mysql_errno": null
       }
     },
@@ -1575,7 +1575,7 @@
       "sql": "INSERT INTO codes (id, code) VALUES (1, 'aa'), (2, 'aa')",
       "rusql": {
         "stdout": "",
-        "stderr": "",
+        "stderr": "ERROR 1062 (23000) at line 66: Duplicate entry 'aa' for key 'codes.code'",
         "alive": true
       },
       "mysql": {
@@ -1584,10 +1584,10 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "rusql accepted the statement; MySQL returned errno 1062.",
-        "difference": "MySQL rejected a statement rusql ran.",
-        "rusql_errno": null,
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
+        "rusql_errno": "1062",
         "mysql_errno": "1062"
       }
     },
@@ -1622,7 +1622,7 @@
       "zh": "\u8bfb\u51fa\u65b0\u5217\u7684\u9ed8\u8ba4\u503c",
       "sql": "SELECT active FROM products WHERE id = 1",
       "rusql": {
-        "stdout": "active\nNULL",
+        "stdout": "active\n1",
         "stderr": "",
         "alive": true
       },
@@ -1632,9 +1632,9 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "Both succeeded and the result rows are not the same.",
-        "difference": "The cell text differs.",
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
         "rusql_errno": null,
         "mysql_errno": null
       }
@@ -1695,7 +1695,7 @@
       "sql": "INSERT INTO products (id, name, price, category) VALUES (7, 'temp', 9.00, 'misc')",
       "rusql": {
         "stdout": "",
-        "stderr": "ERROR 1146 (HY000) at line 15: Unknown database 'shop'",
+        "stderr": "",
         "alive": true
       },
       "mysql": {
@@ -1704,10 +1704,10 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "rusql returned errno 1146; MySQL succeeded.",
-        "difference": "MySQL accepted the statement and rusql did not.",
-        "rusql_errno": "1146",
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
+        "rusql_errno": null,
         "mysql_errno": null
       }
     },
@@ -1718,7 +1718,7 @@
       "zh": "\u8bfb\u51fa\u672a\u63d0\u4ea4\u7684\u884c",
       "sql": "SELECT name FROM products WHERE id = 7",
       "rusql": {
-        "stdout": "",
+        "stdout": "name\ntemp",
         "stderr": "",
         "alive": true
       },
@@ -1728,9 +1728,9 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "Both succeeded and the result rows are not the same.",
-        "difference": "The cell text differs.",
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
         "rusql_errno": null,
         "mysql_errno": null
       }
@@ -1766,7 +1766,7 @@
       "zh": "\u56de\u6eda\u540e\u8be5\u884c\u4e0d\u5728",
       "sql": "SELECT COUNT(*) AS n FROM products WHERE id = 7",
       "rusql": {
-        "stdout": "",
+        "stdout": "n\n0",
         "stderr": "",
         "alive": true
       },
@@ -1776,9 +1776,9 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "Both succeeded and the result rows are not the same.",
-        "difference": "The cell text differs.",
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
         "rusql_errno": null,
         "mysql_errno": null
       }
@@ -1815,7 +1815,7 @@
       "sql": "INSERT INTO products (id, name, price, category) VALUES (8, 'kept', 4.00, 'misc')",
       "rusql": {
         "stdout": "",
-        "stderr": "ERROR 1146 (HY000) at line 20: Unknown database 'shop'",
+        "stderr": "",
         "alive": true
       },
       "mysql": {
@@ -1824,10 +1824,10 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "rusql returned errno 1146; MySQL succeeded.",
-        "difference": "MySQL accepted the statement and rusql did not.",
-        "rusql_errno": "1146",
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
+        "rusql_errno": null,
         "mysql_errno": null
       }
     },
@@ -1862,7 +1862,7 @@
       "zh": "\u63d0\u4ea4\u540e\u8be5\u884c\u53ef\u89c1",
       "sql": "SELECT name FROM products WHERE id = 8",
       "rusql": {
-        "stdout": "",
+        "stdout": "name\nkept",
         "stderr": "",
         "alive": true
       },
@@ -1872,9 +1872,9 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "Both succeeded and the result rows are not the same.",
-        "difference": "The cell text differs.",
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
         "rusql_errno": null,
         "mysql_errno": null
       }
@@ -1983,7 +1983,7 @@
       "sql": "INSERT INTO children (id, parent_id) VALUES (2, 99)",
       "rusql": {
         "stdout": "",
-        "stderr": "ERROR 1452 (HY000) at line 27: Cannot add or update a child row: a foreign key constraint fails (`shop`.`children`, CONSTRAINT `children_ibfk_1` FOREIGN KEY (`parent_id`) REFERENCES `parents` (`id`))",
+        "stderr": "ERROR 1452 (23000) at line 83: Cannot add or update a child row: a foreign key constraint fails (`shop`.`children`, CONSTRAINT `children_ibfk_1` FOREIGN KEY (`parent_id`) REFERENCES `parents` (`id`))",
         "alive": true
       },
       "mysql": {
@@ -1992,9 +1992,9 @@
         "alive": true
       },
       "verdict": {
-        "result": "difference",
+        "result": "match",
         "gap": "none",
-        "difference": "Both rejected the statement with the same errno and different text.",
+        "difference": "none",
         "rusql_errno": "1452",
         "mysql_errno": "1452"
       }
@@ -2030,7 +2030,7 @@
       "zh": "\u67e5\u8be2\u89c6\u56fe",
       "sql": "SELECT name FROM fruit ORDER BY id",
       "rusql": {
-        "stdout": "id\tname\n1\tapple",
+        "stdout": "name\napple\n\u00e8\u008b\u00b9\u00e6\u009e\u009c",
         "stderr": "",
         "alive": true
       },
@@ -2042,7 +2042,7 @@
       "verdict": {
         "result": "gap",
         "gap": "Both succeeded and the result rows are not the same.",
-        "difference": "The column list or cell text differs.",
+        "difference": "The cell text differs.",
         "rusql_errno": null,
         "mysql_errno": null
       }
@@ -2055,7 +2055,7 @@
       "sql": "DROP VIEW fruit",
       "rusql": {
         "stdout": "",
-        "stderr": "ERROR 1105 (HY000) at line 30: unsupported DROP type: VIEW",
+        "stderr": "",
         "alive": true
       },
       "mysql": {
@@ -2064,10 +2064,10 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "rusql returned errno 1105; MySQL succeeded.",
-        "difference": "MySQL accepted the statement and rusql did not.",
-        "rusql_errno": "1105",
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
+        "rusql_errno": null,
         "mysql_errno": null
       }
     },
@@ -2150,7 +2150,7 @@
       "zh": "\u5728 information_schema \u4e2d\u627e products",
       "sql": "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'shop' AND TABLE_NAME = 'products'",
       "rusql": {
-        "stdout": "TABLE_SCHEMA\tTABLE_NAME\tTABLE_TYPE\nshop\tchildren\tBASE TABLE\nshop\tcodes\tBASE TABLE\nshop\tfruit\tVIEW\nshop\tkinds\tBASE TABLE\nshop\torders\tBASE TABLE\nshop\tparents\tBASE TABLE\nshop\tproducts\tBASE TABLE\nshop\ttickets\tBASE TABLE",
+        "stdout": "TABLE_NAME\nproducts",
         "stderr": "",
         "alive": true
       },
@@ -2160,9 +2160,9 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "Both succeeded and the result rows are not the same.",
-        "difference": "The column list or cell text differs.",
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
         "rusql_errno": null,
         "mysql_errno": null
       }
@@ -2198,7 +2198,7 @@
       "zh": "\u5728 information_schema \u4e2d\u627e shop \u5e93",
       "sql": "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = 'shop'",
       "rusql": {
-        "stdout": "SCHEMA_NAME\tDEFAULT_CHARACTER_SET_NAME\tDEFAULT_COLLATION_NAME\nrusql\tutf8mb4\tutf8mb4_unicode_ci\nshop\tutf8mb4\tutf8mb4_unicode_ci",
+        "stdout": "SCHEMA_NAME\nshop",
         "stderr": "",
         "alive": true
       },
@@ -2208,9 +2208,9 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "Both succeeded and the result rows are not the same.",
-        "difference": "The column list or cell text differs.",
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
         "rusql_errno": null,
         "mysql_errno": null
       }
@@ -2246,7 +2246,7 @@
       "zh": "tickets \u4e3a\u7a7a\u4e14\u8ba1\u6570\u91cd\u7f6e",
       "sql": "SELECT COUNT(*) AS n FROM tickets",
       "rusql": {
-        "stdout": "",
+        "stdout": "n\n0",
         "stderr": "",
         "alive": true
       },
@@ -2256,9 +2256,9 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "Both succeeded and the result rows are not the same.",
-        "difference": "The cell text differs.",
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
         "rusql_errno": null,
         "mysql_errno": null
       }
@@ -2295,7 +2295,7 @@
       "sql": "SELECT * FROM codes",
       "rusql": {
         "stdout": "",
-        "stderr": "ERROR 1146 (HY000) at line 40: Table 'shop.codes' doesn't exist",
+        "stderr": "ERROR 1146 (42S02) at line 96: Table 'shop.codes' doesn't exist",
         "alive": true
       },
       "mysql": {
@@ -2304,9 +2304,9 @@
         "alive": true
       },
       "verdict": {
-        "result": "difference",
+        "result": "match",
         "gap": "none",
-        "difference": "Both rejected the statement with the same errno and different text.",
+        "difference": "none",
         "rusql_errno": "1146",
         "mysql_errno": "1146"
       }
@@ -2319,7 +2319,7 @@
       "sql": "DROP DATABASE shop",
       "rusql": {
         "stdout": "",
-        "stderr": "ERROR 1146 (HY000) at line 41: Can't drop database 'shop'; database isn't empty",
+        "stderr": "",
         "alive": true
       },
       "mysql": {
@@ -2328,10 +2328,10 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "rusql returned errno 1146; MySQL succeeded.",
-        "difference": "MySQL accepted the statement and rusql did not.",
-        "rusql_errno": "1146",
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
+        "rusql_errno": null,
         "mysql_errno": null
       }
     },
@@ -2343,7 +2343,7 @@
       "sql": "USE shop",
       "rusql": {
         "stdout": "",
-        "stderr": "",
+        "stderr": "ERROR 1049 (42000) at line 98: Unknown database 'shop'",
         "alive": true
       },
       "mysql": {
@@ -2352,10 +2352,10 @@
         "alive": true
       },
       "verdict": {
-        "result": "gap",
-        "gap": "rusql accepted the statement; MySQL returned errno 1049.",
-        "difference": "MySQL rejected a statement rusql ran.",
-        "rusql_errno": null,
+        "result": "match",
+        "gap": "none",
+        "difference": "none",
+        "rusql_errno": "1049",
         "mysql_errno": "1049"
       }
     }

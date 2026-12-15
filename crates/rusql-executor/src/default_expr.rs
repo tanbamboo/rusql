@@ -39,7 +39,14 @@ pub fn format_default_for_show(def: &ColumnDefault) -> String {
 }
 
 pub fn describe_default_value(def: &ColumnDefault) -> String {
-    def.expression_sql.trim().to_string()
+    let text = def.expression_sql.trim();
+    if text.len() >= 2
+        && ((text.starts_with('\'') && text.ends_with('\''))
+            || (text.starts_with('"') && text.ends_with('"')))
+    {
+        return text[1..text.len() - 1].replace("''", "'");
+    }
+    text.to_string()
 }
 
 pub fn eval_column_default(

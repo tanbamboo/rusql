@@ -416,9 +416,22 @@ pub fn encode_ok_for_client(client_caps: u32) -> Vec<u8> {
     payload
 }
 
-/// ERR packet payload (SQLSTATE `HY000`).
+/// MySQL SQLSTATE for a server errno. Unknown codes stay `HY000`.
+pub fn sqlstate_for_errno(code: u16) -> &'static str {
+    match code {
+        1022 | 1048 | 1062 | 1169 | 1216 | 1217 | 1451 | 1452 | 1557 | 1586 => "23000",
+        1049 | 1046 | 1064 | 1142 | 1227 | 1370 => "42000",
+        1051 | 1146 => "42S02",
+        1050 => "42S01",
+        1054 => "42S22",
+        1045 => "28000",
+        _ => "HY000",
+    }
+}
+
+/// ERR packet payload. SQLSTATE follows the errno (`1062` → `23000`, `1146` → `42S02`).
 pub fn encode_err_payload(code: u16, message: &str) -> Vec<u8> {
-    encode_err_payload_with_sqlstate(code, "HY000", message)
+    encode_err_payload_with_sqlstate(code, sqlstate_for_errno(code), message)
 }
 
 /// ERR packet payload with an explicit 5-character SQLSTATE.

@@ -316,6 +316,9 @@ fn after_set_password(lower: &str, end: usize) -> Option<usize> {
 }
 
 fn match_word(lower: &str, i: usize, word: &str) -> Option<usize> {
+    if !lower.is_char_boundary(i) {
+        return None;
+    }
     let bytes = lower.as_bytes();
     if i > 0 {
         let prev = bytes[i - 1];
@@ -324,7 +327,7 @@ fn match_word(lower: &str, i: usize, word: &str) -> Option<usize> {
         }
     }
     let end = i + word.len();
-    if bytes.len() < end || &lower[i..end] != word {
+    if bytes.len() < end || !lower.is_char_boundary(end) || &lower[i..end] != word {
         return None;
     }
     if end < bytes.len() {
@@ -547,6 +550,9 @@ mod tests {
         let utf8 = redact_audit_command("CREATE USER 'u'@'%' IDENTIFIED BY '密码secret'");
         assert!(!utf8.contains('密'));
         assert!(utf8.contains("<redacted>"));
+        let apple =
+            "INSERT INTO products (id, name, price, category) VALUES (6, '苹果', 2.50, 'fruit')";
+        assert_eq!(redact_audit_command(apple), apple.replace('\n', " "));
     }
 
     #[test]

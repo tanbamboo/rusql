@@ -70,9 +70,24 @@ fn write_lenenc_string(buf: &mut Vec<u8>, s: &str) {
     buf.extend_from_slice(s.as_bytes());
 }
 
+/// Non-NULL empty string on the wire. rusql stores SQL NULL as `""`, so DESCRIBE
+/// key/extra cells use this sentinel when MySQL sends a blank, not NULL.
+pub const DISPLAY_EMPTY: &str = "\u{E000}";
+
 /// Treat empty strings as SQL NULL in binary rows (M21 NULL sentinel).
 pub fn is_sql_null_value(value: &str) -> bool {
     value.is_empty()
+}
+
+/// `None` is SQL NULL. `Some("")` is a blank non-NULL cell.
+pub fn wire_cell(value: &str) -> Option<&str> {
+    if value == DISPLAY_EMPTY {
+        Some("")
+    } else if is_sql_null_value(value) {
+        None
+    } else {
+        Some(value)
+    }
 }
 
 /// Encode one cell for binary protocol result rows.
@@ -131,10 +146,9 @@ pub fn binary_resultset_row(col_types: &[u8], values: &[String]) -> Vec<u8> {
     let mut encoded = Vec::new();
 
     for (i, (ty, val)) in col_types.iter().zip(values.iter()).enumerate() {
-        if is_sql_null_value(val) {
-            bitmap[i / 8] |= 1 << (i % 8);
-        } else {
-            encoded.extend_from_slice(&encode_binary_value(*ty, val));
+        match wire_cell(val) {
+            None => bitmap[i / 8] |= 1 << (i % 8),
+            Some(text) => encoded.extend_from_slice(&encode_binary_value(*ty, text)),
         }
     }
 

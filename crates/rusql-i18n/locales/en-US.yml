@@ -41,6 +41,7 @@ sql:
   flush_not_supported: "This version of MySQL doesn't yet support 'FLUSH %{option}'"
   flush_privileges_reload_failed: "Failed to reload privilege tables"
   duplicate_entry: "Duplicate entry '%{value}' for key '%{key}'"
+  column_cannot_be_null: "Column '%{name}' cannot be null"
   drop_index_not_found: "Can't DROP '%{index}'; check that column/key exists"
   unknown_system_variable: "Unknown system variable '%{name}'"
   set_global_rejected: "Variable '%{name}' is a SESSION variable and can't be used with SET GLOBAL"

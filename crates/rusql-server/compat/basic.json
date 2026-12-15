@@ -180,7 +180,7 @@
           "expect": {
             "type": "rows",
             "columns": ["Database"],
-            "rows": [["rusql"]]
+            "rows": [["information_schema"], ["rusql"]]
           }
         },
         {
@@ -257,7 +257,7 @@
             "rows": [
               [
                 "desc_t",
-                "CREATE TABLE `desc_t` (`id` INT, `label` VARCHAR(16))"
+                "CREATE TABLE `desc_t` (\n  `id` int DEFAULT NULL,\n  `label` varchar(16) DEFAULT NULL\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci"
               ]
             ]
           }
@@ -446,7 +446,7 @@
             "rows": [
               [
                 "pk_t",
-                "CREATE TABLE `pk_t` (`id` INT NOT NULL PRIMARY KEY, `label` VARCHAR(16) NOT NULL)"
+                "CREATE TABLE `pk_t` (\n  `id` int NOT NULL,\n  `label` varchar(16) NOT NULL,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci"
               ]
             ]
           }

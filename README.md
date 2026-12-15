@@ -6,7 +6,7 @@ A MySQL 8.0-compatible database written in Rust, built with [Harness Engineering
 
 ## Status
 
-**Developer preview** toward MySQL 8.0 compatibility. **Not a production drop-in for MySQL 8.0.** Tagged preview builds may ship while Phase Z (M199–M210) is open; a drop-in public GA claim is allowed only after M209 + M210 evidence on `main`. Path: [public release roadmap](docs/en/specs/public-release-roadmap.md) · [中文](docs/zh-CN/specs/public-release-roadmap.md). User-facing comparison (what works, what does not, test counts vs MySQL): [rusql vs MySQL test report](docs/en/reports/rusql-vs-mysql.md) · [中文](docs/zh-CN/reports/rusql-vs-mysql.md).
+**Developer preview** toward MySQL 8.0 compatibility. **Not a production drop-in for MySQL 8.0.** Tagged preview builds may ship while Phase Z (M199–M210) is open; a drop-in public GA claim is allowed only after M209 + M210 evidence on `main`. Path: [public release roadmap](docs/en/specs/public-release-roadmap.md) · [中文](docs/zh-CN/specs/public-release-roadmap.md). User-facing comparison (what works, what does not, test counts vs MySQL): [rusql vs MySQL test report](docs/en/reports/rusql-vs-mysql.md) · [中文](docs/zh-CN/reports/rusql-vs-mysql.md). Test prerelease `v0.1.0-rc2` reruns the fundamental protocol checklist: [2026-12-15 rc2](docs/en/reports/fundamental-protocol-suite-2026-12-15-rc2.md) · [中文](docs/zh-CN/reports/fundamental-protocol-suite-2026-12-15-rc2.md). `rusql-server --version` prints `0.1.0-rc2`. `VERSION()` stays `8.0.33-rusql`.
 
 | Milestone | Status |
 |-----------|--------|

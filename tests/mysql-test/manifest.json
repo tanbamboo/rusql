@@ -652,7 +652,7 @@
             "rows": [
               [
                 "t14",
-                "CREATE TABLE `t14` (`id` INT NOT NULL PRIMARY KEY, `label` VARCHAR(8))"
+                "CREATE TABLE `t14` (\n  `id` int NOT NULL,\n  `label` varchar(8) DEFAULT NULL,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci"
               ]
             ]
           }

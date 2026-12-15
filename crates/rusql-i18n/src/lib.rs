@@ -260,6 +260,10 @@ pub mod messages {
             .replace("%{key}", key)
     }
 
+    pub fn sql_column_cannot_be_null(name: &str) -> String {
+        tr("sql.column_cannot_be_null").replace("%{name}", name)
+    }
+
     pub fn sql_drop_index_not_found(index: &str, _table: &str) -> String {
         tr("sql.drop_index_not_found").replace("%{index}", index)
     }

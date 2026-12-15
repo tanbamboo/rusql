@@ -46,6 +46,10 @@ use std::sync::Arc;
 /// Default logical database name (MySQL `rusql` schema).
 pub const DEFAULT_SCHEMA: &str = "rusql";
 
+/// Blank non-NULL cell. The storage NULL sentinel is `""`, which the wire encodes
+/// as SQL NULL. DESCRIBE uses this so Key/Extra stay empty instead of NULL.
+pub const DISPLAY_EMPTY: &str = "\u{E000}";
+
 /// Per-schema character set and collation (M114).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DatabaseMeta {
@@ -413,6 +417,10 @@ impl Catalog {
         self.views.insert(meta.name.clone(), meta);
     }
 
+    pub fn drop_view(&mut self, name: &str) -> bool {
+        self.views.remove(name).is_some()
+    }
+
     pub fn get_view(&self, name: &str) -> Option<&ViewMeta> {
         self.views.get(name)
     }
@@ -536,6 +544,9 @@ pub struct Session {
     pub host: String,
     /// Current default database (`USE db`).
     pub database: String,
+    /// False until the client selects a database (`USE`, `COM_INIT_DB`, or the handshake).
+    /// `DATABASE()` is NULL while this is false, even though unqualified names use `rusql`.
+    pub database_selected: bool,
     pub catalog: Catalog,
     /// Active connection registry for SHOW PROCESSLIST (server-only).
     pub process_list: Option<Arc<ConnectionRegistry>>,
@@ -573,6 +584,7 @@ impl Session {
             user: user.into(),
             host: "%".into(),
             database: DEFAULT_SCHEMA.into(),
+            database_selected: true,
             catalog: Catalog::new(),
             process_list: None,
             last_insert_id: 0,
