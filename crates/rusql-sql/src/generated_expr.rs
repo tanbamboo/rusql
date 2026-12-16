@@ -23,7 +23,8 @@ pub fn parse_generation_expression(sql: &str) -> Result<Expr, SqlError> {
         return Err(SqlError::Parse("empty generation expression".into()));
     }
     let wrapped = format!("SELECT {trimmed}");
-    let stmts = Parser::parse_sql(&MySqlDialect {}, &wrapped).map_err(SqlError::from_parse_err)?;
+    let stmts = Parser::parse_sql(&MySqlDialect {}, &wrapped)
+        .map_err(|err| SqlError::from_parse_err(&wrapped, err))?;
     let Some(Statement::Query(query)) = stmts.into_iter().next() else {
         return Err(SqlError::Parse(
             "generation expression must be scalar".into(),

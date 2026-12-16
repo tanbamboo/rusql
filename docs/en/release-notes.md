@@ -8,7 +8,7 @@ What landed on `main` and how to verify it. For day-to-day usage see [user-guide
 
 ## Unreleased
 
-**What**: `USER()` and `SESSION_USER()` return `user@client-address`. `CURRENT_USER()` stays `user@account-host`. `CONNECTION_ID()` is still this server's id, so it will not equal MySQL's id on another process. `SHOW DATABASES` omits the internal catalog `rusql`. `USE rusql` still succeeds.
+**What**: `USER()` and `SESSION_USER()` return `user@client-address`. `CURRENT_USER()` stays `user@account-host`. `CONNECTION_ID()` is still this server's id, so it will not equal MySQL's id on another process. `SHOW DATABASES` omits the internal catalog `rusql`. `USE rusql` still succeeds. A parse failure uses MySQL's errno 1064 wording (`near '...' at line N`). SQLSTATE stays `42000`.
 
 ```bash
 cargo test -p rusql-executor session_info_functions_with_session

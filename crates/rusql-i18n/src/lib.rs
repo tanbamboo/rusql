@@ -124,6 +124,12 @@ pub mod messages {
         tr("sql.parse_error").replace("%{detail}", detail)
     }
 
+    pub fn sql_syntax_error(near: &str, line: u32) -> String {
+        tr("sql.syntax_error")
+            .replace("%{near}", near)
+            .replace("%{line}", &line.to_string())
+    }
+
     pub fn sql_rename_information_schema_forbidden() -> String {
         tr("sql.rename_information_schema_forbidden")
     }
