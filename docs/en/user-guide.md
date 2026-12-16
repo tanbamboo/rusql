@@ -10,9 +10,32 @@ Full matrix (what works, what is a stub, what is missing, and when you might use
 
 Test prerelease **0.1.0-rc4** (not a drop-in): `rusql-server --version` prints `0.1.0-rc4`, and `SELECT VERSION()` stays `8.0.33-rusql` (the handshake and binlog identity; the checklist accepts that string). The fundamental protocol checklist on this tag is [fundamental-protocol-suite-2026-12-16-rc4.md](reports/fundamental-protocol-suite-2026-12-16-rc4.md) (98 match, 0 difference, 0 gap). Summary: [v0.1.0-rc4-test-report.md](reports/v0.1.0-rc4-test-report.md). Issues #362 and #363 stay open. Earlier records stay at [fundamental-protocol-suite-2026-12-16-rc3.md](reports/fundamental-protocol-suite-2026-12-16-rc3.md), [fundamental-protocol-suite-2026-12-15-rc2.md](reports/fundamental-protocol-suite-2026-12-15-rc2.md), and [fundamental-protocol-suite-2026-12-15-rc2-followup.md](reports/fundamental-protocol-suite-2026-12-15-rc2-followup.md). `DATABASE()` is NULL until `USE` or a handshake database. `USER()` and `SESSION_USER()` are `user@client-address` (the TCP peer). `CURRENT_USER()` is the account that logged in (`root@%` for the default account). `CONNECTION_ID()` is this server's id. A statement that is not SQL returns errno 1064 and SQLSTATE `42000`, with MySQL's `near '...' at line N` wording. `BEGIN` keeps the current schema. `NOT NULL`, `UNIQUE`, `CREATE TABLE IF NOT EXISTS`, `DROP VIEW`, and `DROP DATABASE` follow the MySQL errno for those cases. `SUM` / `MIN` / `MAX` and `COUNT(*)` on an empty table return a row. `ORDER BY` can name a source column that is not in the select list. `NOW()` can differ by one second. `SHOW DATABASES` lists `information_schema`, `mysql`, `performance_schema`, and `sys`, plus databases you create. It does not list the internal default catalog `rusql`. `USE rusql` still succeeds. Those three names are empty schemas. They are not the MySQL system catalogs. `SHOW INDEX` uses MySQL 8.0's 15 columns. `RANGE` frames follow the order-key peer group. String results use collation 255 (`utf8mb4_0900_ai_ci`).
 
+## Download a release binary
+
+Each GitHub Release whose tag starts with `v` includes `rusql-server` and `rusql-cli`. The first release with these files is [v0.1.0-rc4](https://github.com/tanbamboo/rusql/releases/tag/v0.1.0-rc4). Later tags get the same set from `.github/workflows/release.yml`.
+
+| Machine | File |
+|---------|------|
+| Linux x86_64 | `rusql-<version>-x86_64-unknown-linux-musl.tar.gz` |
+| Linux aarch64 | `rusql-<version>-aarch64-unknown-linux-musl.tar.gz` |
+| macOS Apple silicon | `rusql-<version>-aarch64-apple-darwin.tar.gz` |
+| macOS Intel | `rusql-<version>-x86_64-apple-darwin.tar.gz` |
+| Windows x64 | `rusql-<version>-x86_64-pc-windows-msvc.zip` |
+| Windows ARM64 | `rusql-<version>-aarch64-pc-windows-msvc.zip` |
+
+Linux archives are statically linked. Windows archives use the static CRT. Check the file against `SHA256SUMS` on the release, unpack it, then:
+
+```bash
+./rusql-server --version
+./rusql-server --port 3307 --data-dir ./rusql-data
+mysql -h 127.0.0.1 -P 3307 -u root --protocol=TCP
+```
+
+On Windows the program is `rusql-server.exe`. `SELECT VERSION()` stays `8.0.33-rusql`. Set `RUSQL_LOCALE=zh-CN` for Chinese messages.
+
 ## Prerequisites
 
-- Rust 1.75+ ([rustup](https://rustup.rs))
+- Rust 1.75+ ([rustup](https://rustup.rs)) — only if you build from source
 - Optional: MySQL client (`mysql` CLI) for manual testing
 
 ## Build

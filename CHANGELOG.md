@@ -7,6 +7,10 @@ User-friendly summaries and verification steps: [docs/en/release-notes.md](docs/
 
 ## [Unreleased]
 
+### Added
+
+- GitHub Releases for every `v*` tag attach `rusql-server` and `rusql-cli` for Linux x86_64, Linux aarch64, macOS Apple silicon, macOS Intel, Windows x64, and Windows ARM64. Linux archives are statically linked. Windows archives use the static CRT. `SHA256SUMS` is uploaded with the archives. `v0.1.0-rc4` is the first release that gets these assets. Workflow: [release.yml](.github/workflows/release.yml).
+
 ## [0.1.0-rc4] - 2026-12-16
 
 Test prerelease. Not a MySQL 8.0 drop-in. `rusql-server --version` prints `0.1.0-rc4`. `VERSION()` stays `8.0.33-rusql`.
