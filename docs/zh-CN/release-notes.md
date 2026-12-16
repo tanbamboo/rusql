@@ -32,7 +32,7 @@ node scripts/harness-validate.mjs
 
 本标签清单：98 一致、0 差异、0 缺口。报告：[fundamental-protocol-suite-2026-12-16-rc4.md](reports/fundamental-protocol-suite-2026-12-16-rc4.md)。摘要：[v0.1.0-rc4-test-report.md](reports/v0.1.0-rc4-test-report.md)。
 
-对 rusql 跑 MariaDB 10.11 的 `mariadb-test` 切片仍然是 30 条里 0 条通过。这不取代 `mysql-diff`，也不表示 MySQL 8.0 已经完成。报告：[mariadb-test-rusql-2026-12-16.md](reports/mariadb-test-rusql-2026-12-16.md)。
+对 rusql 跑 MariaDB 10.11 的 `mariadb-test` 切片仍然是 30 条里 0 条通过。没有任何一条比较了 `.result`：MariaDB 客户端不置 `CLIENT_DEPRECATE_EOF`，其余用例死在第一条被拒绝的语句上，多数是 `mtr` 辅助过程。这不是基础 SQL 的比较，不取代 `mysql-diff`，也不表示 MySQL 8.0 已经完成。报告：[mariadb-test-rusql-2026-12-16.md](reports/mariadb-test-rusql-2026-12-16.md)。
 
 ```bash
 cargo test

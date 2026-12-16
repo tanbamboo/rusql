@@ -32,7 +32,7 @@ node scripts/harness-validate.mjs
 
 Checklist on this tag: 98 match, 0 difference, 0 gap. Report: [fundamental-protocol-suite-2026-12-16-rc4.md](reports/fundamental-protocol-suite-2026-12-16-rc4.md). Summary: [v0.1.0-rc4-test-report.md](reports/v0.1.0-rc4-test-report.md).
 
-A MariaDB 10.11 `mariadb-test` slice against rusql still has 0 of 30 cases passing. That does not replace `mysql-diff` and does not complete MySQL 8.0. Report: [mariadb-test-rusql-2026-12-16.md](reports/mariadb-test-rusql-2026-12-16.md).
+A MariaDB 10.11 `mariadb-test` slice against rusql still has 0 of 30 cases passing. None compared a `.result` file: the MariaDB client leaves `CLIENT_DEPRECATE_EOF` unset, and the other cases die on the first rejected statement, mostly `mtr` helpers. That is not a fundamental-SQL comparison, does not replace `mysql-diff`, and does not complete MySQL 8.0. Report: [mariadb-test-rusql-2026-12-16.md](reports/mariadb-test-rusql-2026-12-16.md).
 
 ```bash
 cargo test
