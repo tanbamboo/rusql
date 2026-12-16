@@ -420,7 +420,7 @@ DROP USER 'legacy'@'%';
 | FULL OUTER JOIN | 完成 | M137 两表 `FULL OUTER JOIN` / `FULL JOIN` 对两侧未匹配行填 NULL；必须写 `ON`；不是 USING / 自然连接 |
 | VALUES 行构造器 | 完成 | M138 `VALUES ROW(...)` 顶层或 `FROM`；默认列 `column_0` 等；行宽不一致 errno 1136；`INSERT VALUES` 不变 |
 | CAST / CONVERT 字符集 | 完成 | M139 `CONVERT(… USING utf8mb4)` 与 `CONVERT(…, CHAR CHARACTER SET utf8mb4)`；未知字符集 errno 1115；数值/`CAST AS CHAR` 不变 |
-| 窗口 ROWS BETWEEN | 完成 | M129 排名窗口支持 `UNBOUNDED PRECEDING` / `CURRENT ROW` / `n PRECEDING` / `FOLLOWING`；`RANGE` / 命名窗口仍报错 |
+| 窗口 ROWS BETWEEN | 完成 | M129 排名窗口支持 `UNBOUNDED PRECEDING` / `CURRENT ROW` / `n PRECEDING` / `FOLLOWING`。M203 增加命名 `WINDOW` 和数值 `RANGE` 偏移。`GROUPS`、`EXCLUDE` 和字符串 `RANGE` 仍报错 |
 | LAG / LEAD / SUM() OVER | 完成 | M135 偏移窗口（默认 1；第一个 LAG / 最后一个 LEAD 为 NULL）；按分区累计 `SUM`；不是 NTH_VALUE / RANGE |
 | 事件 DISABLE ON SLAVE | 完成 | M130 持久化标志；调度器跳过；`SHOW CREATE EVENT` 重建 |
 | 事务 | 完成 | `BEGIN` / `COMMIT` / `ROLLBACK`；保存点见 M126 |
@@ -1532,7 +1532,7 @@ SELECT id, ROW_NUMBER() OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND CURRENT R
 SELECT id, ROW_NUMBER() OVER (ORDER BY id ROWS BETWEEN CURRENT ROW AND 1 FOLLOWING) AS n FROM t;
 ```
 
-`ROW_NUMBER` / `RANK` / `DENSE_RANK` 接受 `ROWS BETWEEN`，边界为 `UNBOUNDED PRECEDING`、`CURRENT ROW`、`n PRECEDING`、`n FOLLOWING`。排名函数与 MySQL 8.0 一样忽略窗口帧，因此带帧与不带帧的排名相同。非法起止对为 errno 3585。`RANGE` / `GROUPS` 帧与命名 `WINDOW` 子句仍报错。聚合 `SUM() OVER` 见 M135。
+`ROW_NUMBER` / `RANK` / `DENSE_RANK` 接受 `ROWS BETWEEN`，边界为 `UNBOUNDED PRECEDING`、`CURRENT ROW`、`n PRECEDING`、`n FOLLOWING`。排名函数与 MySQL 8.0 一样忽略窗口帧，因此带帧与不带帧的排名相同。非法起止对为 errno 3585。聚合 `SUM() OVER` 见 M135。命名 `WINDOW w AS (...)` 可以在 `OVER w` 中复用（M203）。数值 `RANGE BETWEEN n PRECEDING AND CURRENT ROW` 按排序键计算。`GROUPS`、`EXCLUDE` 和字符串上的 `RANGE` 仍报错。
 
 ```bash
 cargo test -p rusql-sql window_frame
@@ -1548,7 +1548,7 @@ SELECT id, LEAD(n) OVER (ORDER BY id) AS nxt FROM t;
 SELECT g, id, SUM(n) OVER (PARTITION BY g ORDER BY id) AS s FROM t;
 ```
 
-`LAG(col)` / `LAG(col, 1)` 与 `LEAD(col)` 在有序分区中向前/向后看一行（偏移默认 1）。第一个 `LAG` 与最后一个 `LEAD` 为 SQL NULL；可选第三参数为越界默认值。`SUM(n) OVER (PARTITION BY g ORDER BY id)` 是按分区的累计和，不要求写 `ROWS`。有 `ORDER BY` 且无帧时默认为 `UNBOUNDED PRECEDING` … `CURRENT ROW`；无 `ORDER BY` 时为整个分区之和。M129 的 `ROWS BETWEEN` 帧对 `SUM` 生效。参数个数错误为 errno 1582。排名窗口不变。不是 `NTH_VALUE` / `CUME_DIST` / `RANGE` / 命名窗口。
+`LAG(col)` / `LAG(col, 1)` 与 `LEAD(col)` 在有序分区中向前/向后看一行（偏移默认 1）。第一个 `LAG` 与最后一个 `LEAD` 为 SQL NULL；可选第三参数为越界默认值。`SUM(n) OVER (PARTITION BY g ORDER BY id)` 是按分区的累计和，不要求写 `ROWS`。有 `ORDER BY` 且无帧时默认为 `UNBOUNDED PRECEDING` … `CURRENT ROW`；无 `ORDER BY` 时为整个分区之和。M129 的 `ROWS BETWEEN` 帧对 `SUM` 生效。参数个数错误为 errno 1582。排名窗口不变。不是 `NTH_VALUE` / `CUME_DIST`。`GROUPS` 和字符串 `RANGE` 仍不支持。
 
 ```bash
 cargo test -p rusql-executor lag_lead

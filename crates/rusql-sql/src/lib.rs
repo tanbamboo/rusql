@@ -15,6 +15,7 @@ mod group_replication;
 mod insert_set;
 mod invisible;
 mod lock_in_share_mode;
+mod named_window;
 mod partition_range;
 mod plugin;
 mod prepare;
@@ -140,7 +141,10 @@ impl SqlError {
 }
 
 fn parse_dialect(sql: &str) -> Result<Vec<Statement>, SqlError> {
-    Parser::parse_sql(&MySqlDialect {}, sql).map_err(|err| SqlError::from_parse_err(sql, err))
+    let mut stmts = Parser::parse_sql(&MySqlDialect {}, sql)
+        .map_err(|err| SqlError::from_parse_err(sql, err))?;
+    named_window::inline(&mut stmts);
+    Ok(stmts)
 }
 
 /// MySQL's `near` clause is the statement text at the parser's line and column.
