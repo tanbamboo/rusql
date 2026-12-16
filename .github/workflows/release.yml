@@ -192,6 +192,8 @@ jobs:
       - name: Upload archives and checksums
         env:
           GH_TOKEN: ${{ github.token }}
+          # This job does not check out the repo, so gh cannot infer it from .git.
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           cd dist
