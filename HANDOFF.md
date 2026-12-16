@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Last updated | 2026-12-16 |
-| Branch | `cursor/v0.1.0-rc3-b752` |
-| Next step | Tag `v0.1.0-rc3` after CI is green. Fundamental suite vs MySQL 8.0.46: 94 match, 4 difference, 0 gap. Report: [fundamental-protocol-suite-2026-12-16-rc3.md](docs/en/reports/fundamental-protocol-suite-2026-12-16-rc3.md). `rusql-server --version` prints `0.1.0-rc3`. `VERSION()` stays `8.0.33-rusql`. Remaining differences: `VERSION()`, `USER()` host and `CONNECTION_ID()`, errno 1064 parser text, and `SHOW DATABASES` extra `rusql` row. `NOW()` matched this run and can still differ by one second. Earlier records stay at the rc2 and rc2-followup reports. Product queue is still M202–M210. Ultimate MySQL 8.0 goal is **not** complete. |
+| Branch | `main` |
+| Next step | `v0.1.0-rc4` is tagged and published as a developer preview, not a drop-in. Release: https://github.com/tanbamboo/rusql/releases/tag/v0.1.0-rc4. `rusql-server --version` prints `0.1.0-rc4`. `VERSION()` stays `8.0.33-rusql`. Fundamental suite: 98 match, 0 difference, 0 gap. Reports: [fundamental-protocol-suite-2026-12-16-rc4.md](docs/en/reports/fundamental-protocol-suite-2026-12-16-rc4.md), [v0.1.0-rc4-test-report.md](docs/en/reports/v0.1.0-rc4-test-report.md). Checklist bugs #465–#504 are closed. M202–M208 are on `main`. **#362 (M209) and #363 (M210) stay open.** Do not treat them as the next issue to close. Ultimate MySQL 8.0 goal is **not** complete. |
 
 ## Ultimate goal
 
@@ -14,7 +14,7 @@
 
 | Layer | Status |
 |-------|--------|
-| CI on `main` | Green through M201. Open queue is M202–M210 only. |
+| CI on `main` | Green through M208 on the parent of this branch. Open queue is M209–M210 only. |
 | Roadmap M36–M61 + PERF-B* | Complete |
 | Phase Q–W | **Complete** on `main` |
 | Phase X M181 | **Complete** on `main` via PR #435. `--ssl-cert` / `--ssl-key` present the certificate. Plaintext default remains. Errno **1043** / **3159**. Not `REQUIRE SSL` |
@@ -38,11 +38,21 @@
 | Phase Z M199 | **Complete** via [PR #459](https://github.com/tanbamboo/rusql/pull/459) ([#352](https://github.com/tanbamboo/rusql/issues/352)). Config-driven three-member Group Replication membership stub: `START`/`STOP GROUP_REPLICATION`, `{data_dir}/group_replication.json`, `performance_schema.replication_group_members` with three ONLINE rows in single-primary mode. No XCom. Not InnoDB Cluster. Not Clone. ADR: [adr-m199-group-replication.md](docs/en/architecture/adr-m199-group-replication.md) |
 | Phase Z M200 | **Complete** via [PR #460](https://github.com/tanbamboo/rusql/pull/460) ([#353](https://github.com/tanbamboo/rusql/issues/353)). Local data-directory snapshot: `CLONE LOCAL DATA DIRECTORY` (alias `CLONE INSTANCE DATA DIRECTORY`) copies `--data-dir` into an empty destination after WAL fsync. Not a loaded `clone` plugin and not a `mysql.plugin` row. Remote `CLONE INSTANCE FROM` is errno **1064**. Errnos **3869** / **3865**. No global lock. ADR: [adr-m200-clone.md](docs/en/architecture/adr-m200-clone.md) |
 | Phase Z M201 | **Complete** via this ship ([#354](https://github.com/tanbamboo/rusql/issues/354)). Native UDF `.so` is an explicit **out of scope** security skip. `CREATE FUNCTION … SONAME` / `CREATE AGGREGATE FUNCTION … SONAME` are errno **1064**. No `dlopen`. SQL stored functions (M63) unchanged. Not M202. ADR: [adr-m201-udf-so.md](docs/en/architecture/adr-m201-udf-so.md) |
+| Phase Z M202 | **Complete** via [PR #545](https://github.com/tanbamboo/rusql/pull/545) ([#355](https://github.com/tanbamboo/rusql/issues/355)). `INSTALL PLUGIN` / `UNINSTALL PLUGIN` are errno **1064**. No `dlopen`. `mysql.plugin` stays errno **1146**. ADR: [adr-m202-plugin-loader.md](docs/en/architecture/adr-m202-plugin-loader.md) |
+| Phase Z M203 | **Complete** via [PR #547](https://github.com/tanbamboo/rusql/pull/547) ([#356](https://github.com/tanbamboo/rusql/issues/356)). Named `WINDOW w AS (...)` reused as `OVER w`. Numeric `RANGE` offset. No `GROUPS`, no `EXCLUDE`, no string `RANGE` |
+| Phase Z M204 | **Complete** via [PR #549](https://github.com/tanbamboo/rusql/pull/549) ([#357](https://github.com/tanbamboo/rusql/issues/357)). `ANALYZE TABLE` stores a row count and a small integer histogram. `EXPLAIN` uses it for `BETWEEN`. Not MySQL's histogram encoding |
+| Phase Z M205 | **Complete** via [PR #550](https://github.com/tanbamboo/rusql/pull/550) ([#358](https://github.com/tanbamboo/rusql/issues/358)). Hash join when nested-loop cost is worse. `EXPLAIN` says `Using hash join`. Same rows as nested loop. No grace-hash spill |
+| Phase Z M206 | **Complete** via [PR #552](https://github.com/tanbamboo/rusql/pull/552) ([#359](https://github.com/tanbamboo/rusql/issues/359)). `CREATE TEMPORARY TABLE … ENGINE=MEMORY` is session-scoped and gone after disconnect. `ENGINE=InnoDB` is the default. `ENGINE=foo` is errno **1286**. No MyISAM and no `.ibd` |
+| Phase Z M207 | **Complete** via [PR #553](https://github.com/tanbamboo/rusql/pull/553) ([#360](https://github.com/tanbamboo/rusql/issues/360)). mysql-test wire subset lists 500 portable cases. CI floor is 500. Skips stay in `tests/mysql-test/SKIPS.md` |
+| Phase Z M208 | **Complete** via [PR #555](https://github.com/tanbamboo/rusql/pull/555) ([#361](https://github.com/tanbamboo/rusql/issues/361)). Gap probe fails on a rusql-only gap that is not in `mysql-gap-allow.json`. CI skips with an explicit reason when Docker is absent. Does not close M209 or M210 |
+| Phase Z M209 | **Open** ([#362](https://github.com/tanbamboo/rusql/issues/362)). Drop-in definition of done. Not this tag |
+| Phase Z M210 | **Open** ([#363](https://github.com/tanbamboo/rusql/issues/363)). Drop-in definition of done. Not this tag |
 
-| Estimated surface | ~45–70% client-visible; remaining work is Phase Z (M202–M210, including M209/M210) |
+| Estimated surface | ~45–70% client-visible; remaining work is Phase Z M209/M210 |
 
 ## Recent Progress
 
+- **0.1.0-rc4 developer preview** — Workspace version `0.1.0-rc4`. `VERSION()` stays `8.0.33-rusql`. Fundamental suite 98 match, 0 difference, 0 gap. `mysql-diff` compared 782 steps across 133 suites, exit 0. Checklist bugs #465–#504 closed (one PR each). M202–M208 closed. **#362 and #363 stay open.** Not a MySQL 8.0 drop-in. Reports: [v0.1.0-rc4-test-report.md](docs/en/reports/v0.1.0-rc4-test-report.md), [fundamental-protocol-suite-2026-12-16-rc4.md](docs/en/reports/fundamental-protocol-suite-2026-12-16-rc4.md).
 - **MariaDB mariadb-test slice** — Ubuntu `mariadb-test` 10.11.14 against `rusql-server 0.1.0-rc3` on port 3326. Direct client: 30 `main` cases, 0 pass, 11 protocol, 19 SQL. No case compared a `.result` file. The 0 is the MariaDB client leaving `CLIENT_DEPRECATE_EOF` unset, plus first-statement rejects that are mostly `mtr` helpers. It is not a fundamental-SQL comparison. Report: [mariadb-test-rusql-2026-12-16.md](docs/en/reports/mariadb-test-rusql-2026-12-16.md) (+ zh-CN), section "Why 0 of 30 passed". Does **not** complete MySQL 8.0 and does not replace `mysql-diff`.
 - **M201 UDF `.so` security skip** — Native UDF shared libraries are **out of scope** (security, M188 pattern). `CREATE FUNCTION … SONAME` and `CREATE AGGREGATE FUNCTION … SONAME` are a documented parser reject (errno **1064**); rusql does not `dlopen` user libraries. SQL stored functions (M63) stay. Not the plugin loader (M202). Same wording in the compatibility report and `SKIPS.md`. Does **not** complete MySQL 8.0. ADR: [adr-m201-udf-so.md](docs/en/architecture/adr-m201-udf-so.md) (#354).
 - **M200 Clone / data-directory snapshot** — `CLONE LOCAL DATA DIRECTORY = '/path'` (alias `CLONE INSTANCE DATA DIRECTORY`) copies the server `--data-dir` into an empty destination after fsync of the open WAL. Suitable for seeding a replica. Not a loaded Oracle `clone` plugin and not a `mysql.plugin` row. Remote `CLONE INSTANCE FROM` is errno **1064**. Non-empty destination is errno **3869**; I/O failures are errno **3865**. Does not take a global lock — quiesce writers for a consistent seed. ADR: [adr-m200-clone.md](docs/en/architecture/adr-m200-clone.md) (#353 / [PR #460](https://github.com/tanbamboo/rusql/pull/460)).

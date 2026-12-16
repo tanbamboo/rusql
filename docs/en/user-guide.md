@@ -8,7 +8,7 @@ This guide describes **what works today** on `main` and how to verify it.
 
 Full matrix (what works, what is a stub, what is missing, and when you might use rusql): [rusql vs MySQL test report](reports/rusql-vs-mysql.md).
 
-Test prerelease **0.1.0-rc3** (not a drop-in): `rusql-server --version` prints `0.1.0-rc3`, and `SELECT VERSION()` stays `8.0.33-rusql` (the handshake and binlog identity; the checklist accepts that string). The fundamental protocol checklist on this tag is [fundamental-protocol-suite-2026-12-16-rc3.md](reports/fundamental-protocol-suite-2026-12-16-rc3.md) (94 match, 4 difference, 0 gap). Earlier records stay at [fundamental-protocol-suite-2026-12-15-rc2.md](reports/fundamental-protocol-suite-2026-12-15-rc2.md) and [fundamental-protocol-suite-2026-12-15-rc2-followup.md](reports/fundamental-protocol-suite-2026-12-15-rc2-followup.md). `DATABASE()` is NULL until `USE` or a handshake database. `USER()` and `SESSION_USER()` are `user@client-address` (the TCP peer). `CURRENT_USER()` is the account that logged in (`root@%` for the default account). `CONNECTION_ID()` is this server's id. A statement that is not SQL returns errno 1064 and SQLSTATE `42000`, with MySQL's `near '...' at line N` wording. `BEGIN` keeps the current schema. `NOT NULL`, `UNIQUE`, `CREATE TABLE IF NOT EXISTS`, `DROP VIEW`, and `DROP DATABASE` follow the MySQL errno for those cases. `SUM` / `MIN` / `MAX` and `COUNT(*)` on an empty table return a row. `ORDER BY` can name a source column that is not in the select list. `NOW()` can differ by one second. `SHOW DATABASES` lists `information_schema`, `mysql`, `performance_schema`, and `sys`, plus databases you create. It does not list the internal default catalog `rusql`. `USE rusql` still succeeds. Those three names are empty schemas. They are not the MySQL system catalogs. `SHOW INDEX` uses MySQL 8.0's 15 columns. `RANGE` frames follow the order-key peer group. String results use collation 255 (`utf8mb4_0900_ai_ci`).
+Test prerelease **0.1.0-rc4** (not a drop-in): `rusql-server --version` prints `0.1.0-rc4`, and `SELECT VERSION()` stays `8.0.33-rusql` (the handshake and binlog identity; the checklist accepts that string). The fundamental protocol checklist on this tag is [fundamental-protocol-suite-2026-12-16-rc4.md](reports/fundamental-protocol-suite-2026-12-16-rc4.md) (98 match, 0 difference, 0 gap). Summary: [v0.1.0-rc4-test-report.md](reports/v0.1.0-rc4-test-report.md). Issues #362 and #363 stay open. Earlier records stay at [fundamental-protocol-suite-2026-12-16-rc3.md](reports/fundamental-protocol-suite-2026-12-16-rc3.md), [fundamental-protocol-suite-2026-12-15-rc2.md](reports/fundamental-protocol-suite-2026-12-15-rc2.md), and [fundamental-protocol-suite-2026-12-15-rc2-followup.md](reports/fundamental-protocol-suite-2026-12-15-rc2-followup.md). `DATABASE()` is NULL until `USE` or a handshake database. `USER()` and `SESSION_USER()` are `user@client-address` (the TCP peer). `CURRENT_USER()` is the account that logged in (`root@%` for the default account). `CONNECTION_ID()` is this server's id. A statement that is not SQL returns errno 1064 and SQLSTATE `42000`, with MySQL's `near '...' at line N` wording. `BEGIN` keeps the current schema. `NOT NULL`, `UNIQUE`, `CREATE TABLE IF NOT EXISTS`, `DROP VIEW`, and `DROP DATABASE` follow the MySQL errno for those cases. `SUM` / `MIN` / `MAX` and `COUNT(*)` on an empty table return a row. `ORDER BY` can name a source column that is not in the select list. `NOW()` can differ by one second. `SHOW DATABASES` lists `information_schema`, `mysql`, `performance_schema`, and `sys`, plus databases you create. It does not list the internal default catalog `rusql`. `USE rusql` still succeeds. Those three names are empty schemas. They are not the MySQL system catalogs. `SHOW INDEX` uses MySQL 8.0's 15 columns. `RANGE` frames follow the order-key peer group. String results use collation 255 (`utf8mb4_0900_ai_ci`).
 
 ## Prerequisites
 
@@ -1086,6 +1086,40 @@ EXPLAIN SELECT * FROM t WHERE id = 1;
 - Optional `query_block.table.key`, `query_block.table.rows_examined_per_scan`
 
 Plain text `EXPLAIN` is unchanged. `EXPLAIN ANALYZE` / `VERBOSE` / `QUERY PLAN` error. Not `cost_info`, nested joins in JSON, or `EXPLAIN FOR CONNECTION`. mysql-diff suite `explain_json` uses `compare_output: false`.
+
+### ANALYZE TABLE histogram (M204)
+
+`ANALYZE TABLE t` scans the table and stores a row count plus a small numeric histogram (at most eight buckets on up to four integer columns) on the catalog row. It returns `Table`, `Op`, `Msg_type`, `Msg_text` with `Msg_text = OK`.
+
+```sql
+ANALYZE TABLE t;
+EXPLAIN SELECT * FROM t WHERE n BETWEEN 1 AND 50;
+```
+
+`EXPLAIN` of `column BETWEEN low AND high` uses that histogram when the column is indexed. If the overlapping buckets cover more than half the rows, the plan is `type=ALL` (a scan). A range outside the histogram stays `type=range` on the index. These buckets are a rusql subset. They are not MySQL's histogram encoding, and rusql does not write InnoDB `rec_per_key`.
+
+```bash
+cargo test -p rusql-planner histogram
+cargo test -p rusql-executor analyze_table
+```
+
+### Hash join (M205)
+
+A two-table `INNER JOIN` uses a hash join when `left_rows * right_rows` is worse than building a hash table and probing it (`left_rows + right_rows`, plus a small margin). `EXPLAIN` puts `Using hash join` in `Extra`. The result rows stay in nested-loop order: left-row order, and matching right rows in scan order. Smaller joins stay nested loop. `LEFT` / `RIGHT` / `FULL` joins stay nested loop. There is no grace-hash spill and no isolation change.
+
+```bash
+cargo test -p rusql-planner hash_join
+cargo test -p rusql-executor hash_join
+```
+
+### Temporary tables (M206)
+
+`CREATE TEMPORARY TABLE mem (id INT) ENGINE=MEMORY` is visible only on the connection that created it. `INSERT` and `SELECT` use that private table. A second connection does not see `mem`. After the client disconnects, the table is gone. `ENGINE=InnoDB` (or no `ENGINE` clause) is the usual default and `SHOW CREATE TABLE` prints `ENGINE=InnoDB`. `ENGINE=foo` is errno **1286**. `SHOW TABLE STATUS` puts the same engine name in the Engine column. rusql does not implement MyISAM and does not write an `.ibd` file. A temporary table created inside an open transaction is not part of this slice; use autocommit.
+
+```bash
+cargo test -p rusql-executor temp_engine
+cargo test -p rusql-server temp_engine
+```
 
 ```bash
 cargo test -p rusql-executor explain_json

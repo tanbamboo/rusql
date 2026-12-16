@@ -1,7 +1,9 @@
 //! EXPLAIN SELECT plan output (M49).
 
 use rusql_core::table_storage_key;
-use rusql_planner::{explain_query_statement, ExplainPlanRow, IndexInfo};
+use rusql_planner::{
+    explain_query_statement, explain_query_statement_with_stats, ExplainPlanRow, IndexInfo,
+};
 use rusql_storage::StorageEngine;
 
 use crate::{ExecError, QueryResult, Session};
@@ -51,10 +53,71 @@ fn resolve_explain_plan<E: StorageEngine>(
         table_meta,
         selection.as_ref(),
     );
-    let mut plan = explain_query_statement(statement, &indexes, row_count)
-        .ok_or_else(|| ExecError::Message("EXPLAIN supports SELECT queries only".into()))?;
+    let stats = engine
+        .table_meta(&table_key)
+        .and_then(|meta| meta.table_stats);
+    let mut plan =
+        explain_query_statement_with_stats(statement, &indexes, row_count, stats.as_ref())
+            .ok_or_else(|| ExecError::Message("EXPLAIN supports SELECT queries only".into()))?;
     plan.extra = crate::partition_range::explain_partition_extra(table_meta, selection.as_ref());
+    if let Some(note) = hash_join_extra(engine, session, statement) {
+        if plan.extra.is_empty() {
+            plan.extra = note;
+        } else {
+            plan.extra.push_str("; ");
+            plan.extra.push_str(&note);
+        }
+    }
     Ok(plan)
+}
+
+fn hash_join_extra<E: StorageEngine>(
+    engine: &E,
+    session: &Session,
+    statement: &sqlparser::ast::Statement,
+) -> Option<String> {
+    use rusql_planner::{choose_join_method, JoinMethod};
+    use sqlparser::ast::{JoinConstraint, JoinOperator, SetExpr, Statement};
+    let inner = match statement {
+        Statement::Explain { statement, .. } => statement.as_ref(),
+        other => other,
+    };
+    let Statement::Query(query) = inner else {
+        return None;
+    };
+    let SetExpr::Select(select) = query.body.as_ref() else {
+        return None;
+    };
+    let from = select.from.first()?;
+    if from.joins.len() != 1 {
+        return None;
+    }
+    if !matches!(
+        from.joins[0].join_operator,
+        JoinOperator::Inner(JoinConstraint::On(_))
+    ) {
+        return None;
+    }
+    let left = table_factor_object(&from.relation)?;
+    let right = table_factor_object(&from.joins[0].relation)?;
+    let left_key = crate::resolve_object_storage_key(session, left).ok()?;
+    let right_key = crate::resolve_object_storage_key(session, right).ok()?;
+    let left_rows = engine.scan(&left_key).ok()?.len() as u64;
+    let right_rows = engine.scan(&right_key).ok()?.len() as u64;
+    if choose_join_method(left_rows, right_rows) == JoinMethod::Hash {
+        Some("Using hash join".to_string())
+    } else {
+        None
+    }
+}
+
+fn table_factor_object(
+    factor: &sqlparser::ast::TableFactor,
+) -> Option<&sqlparser::ast::ObjectName> {
+    match factor {
+        sqlparser::ast::TableFactor::Table { name, .. } => Some(name),
+        _ => None,
+    }
 }
 
 fn selection_from_statement(statement: &sqlparser::ast::Statement) -> Option<sqlparser::ast::Expr> {

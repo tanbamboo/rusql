@@ -8,19 +8,26 @@ What landed on `main` and how to verify it. For day-to-day usage see [user-guide
 
 ## Unreleased
 
-**What**: `WINDOW w AS (...)` is reused by `OVER w`. A numeric `RANGE` offset follows the order key. `GROUPS` and string `RANGE` stay unsupported. `INSTALL PLUGIN` and `UNINSTALL PLUGIN` return errno **1064**. rusql does not load the named library. `SELECT * FROM mysql.plugin` stays errno **1146**. ADR: [adr-m202-plugin-loader.md](architecture/adr-m202-plugin-loader.md). `USER()` and `SESSION_USER()` return `user@client-address`. `CURRENT_USER()` stays `user@account-host`. `CONNECTION_ID()` is still this server's id, so it will not equal MySQL's id on another process. `SHOW DATABASES` omits the internal catalog `rusql`. `USE rusql` still succeeds. A parse failure uses MySQL's errno 1064 wording (`near '...' at line N`). SQLSTATE stays `42000`. `VERSION()` stays `8.0.33-rusql` on purpose: the handshake and the binlog header use that same identity, and the checklist accepts it.
+## Latest: test prerelease 0.1.0-rc4 (2026-12-16)
+
+**What**: A developer-preview test tag, not a drop-in. `rusql-server --version` prints `0.1.0-rc4`. `SELECT VERSION()` stays `8.0.33-rusql`. rc3 is the previous tag. Issues [#362](https://github.com/tanbamboo/rusql/issues/362) (M209) and [#363](https://github.com/tanbamboo/rusql/issues/363) (M210) stay open, so this is not a MySQL 8.0 drop-in.
+
+`USER()` and `SESSION_USER()` return `user@client-address`. `CURRENT_USER()` stays `user@account-host`. `CONNECTION_ID()` is this server's id. `SHOW DATABASES` omits the internal catalog `rusql`. A parse failure uses MySQL's errno 1064 wording (`near '...' at line N`). `VERSION()` stays `8.0.33-rusql` on purpose: the handshake and the binlog header use that same identity.
+
+`INSTALL PLUGIN` and `UNINSTALL PLUGIN` return errno **1064**. rusql does not load the named library. `WINDOW w AS (...)` is reused by `OVER w`. `ANALYZE TABLE t` stores a row count and a small numeric histogram. A large two-table `INNER JOIN` uses a hash join, and `EXPLAIN` says `Using hash join`. `CREATE TEMPORARY TABLE … ENGINE=MEMORY` lasts for that connection and disappears after disconnect. `ENGINE=InnoDB` is still the default. `ENGINE=foo` is errno 1286. The mysql-test wire subset lists 500 portable cases. The CI floor is 500 suites. The MySQL gap probe fails on a rusql-only gap that is not in the allowfile.
+
+Checklist on this tag: 98 match, 0 difference, 0 gap. Report: [fundamental-protocol-suite-2026-12-16-rc4.md](reports/fundamental-protocol-suite-2026-12-16-rc4.md). Summary: [v0.1.0-rc4-test-report.md](reports/v0.1.0-rc4-test-report.md).
+
+A MariaDB 10.11 `mariadb-test` slice against rusql still has 0 of 30 cases passing. None compared a `.result` file: the MariaDB client leaves `CLIENT_DEPRECATE_EOF` unset, and the other cases die on the first rejected statement, mostly `mtr` helpers. That is not a fundamental-SQL comparison, does not replace `mysql-diff`, and does not complete MySQL 8.0. Report: [mariadb-test-rusql-2026-12-16.md](reports/mariadb-test-rusql-2026-12-16.md).
 
 ```bash
-cargo test -p rusql-executor session_info_functions_with_session
+cargo test
+python3 scripts/fundamental-protocol-suite.py
+node scripts/mysql-diff.mjs
+node scripts/mysql-gap-probe.mjs
 ```
 
-```sql
-SELECT USER(), CURRENT_USER(), CONNECTION_ID();
-```
-
-**What**: A MariaDB 10.11 `mariadb-test` slice was run against rusql `0.1.0-rc3`. 0 of 30 cases passed, and none compared a `.result` file. The MariaDB client leaves `CLIENT_DEPRECATE_EOF` unset, so a result set stops with error 2000 or hangs. The other cases die on the first rejected statement, mostly `mtr` helpers. This is not a fundamental-SQL comparison and does not replace `mysql-diff`. Report: [mariadb-test-rusql-2026-12-16.md](reports/mariadb-test-rusql-2026-12-16.md).
-
-## Latest: test prerelease 0.1.0-rc3 (2026-12-16)
+## Previous: test prerelease 0.1.0-rc3 (2026-12-16)
 
 **What**: A developer-preview test tag, not a drop-in. `rusql-server --version` prints `0.1.0-rc3`. `SELECT VERSION()` stays `8.0.33-rusql`. This tag includes the checklist follow-up that previously had no tag: empty `mysql`, `performance_schema`, and `sys` schemas, MySQL 8.0's 15-column `SHOW INDEX`, `RANGE` frames that include order-key peers, and collation 255 so the official client prints `苹果`. Checklist on this tag: 94 match, 4 difference, 0 gap. Report: [fundamental-protocol-suite-2026-12-16-rc3.md](reports/fundamental-protocol-suite-2026-12-16-rc3.md).
 

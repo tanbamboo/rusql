@@ -63,6 +63,9 @@ mod tests {
             auto_increment_next: None,
             foreign_keys: vec![],
             range_partition: None,
+            table_stats: None,
+            engine_name: None,
+            temporary: false,
             check_constraints: vec![CheckConstraintMeta {
                 name: None,
                 expression_sql: "n > 0".into(),

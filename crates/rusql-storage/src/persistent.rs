@@ -283,8 +283,12 @@ pub fn apply_wal_record(heap: &mut HeapEngine, record: WalRecord) -> Result<(), 
             foreign_keys,
             check_constraints,
             range_partition,
+            table_stats: None,
+            engine_name: None,
+            temporary: false,
         }),
         WalRecord::SetAutoIncrement { table, next } => heap.set_auto_increment(&table, next),
+        WalRecord::SetTableStats { table, stats } => heap.store_table_stats(&table, stats),
         WalRecord::Insert { table, row } => heap.insert(&table, row),
         WalRecord::CreateIndex {
             name,
@@ -607,6 +611,35 @@ impl StorageEngine for PersistentEngine {
         self.heap.set_auto_increment(table, next)
     }
 
+    fn store_table_stats(
+        &mut self,
+        table: &str,
+        stats: rusql_core::TableStats,
+    ) -> Result<(), StorageError> {
+        self.append_wal(&WalRecord::from_set_table_stats(table, &stats))?;
+        self.heap.store_table_stats(table, stats)
+    }
+
+    fn table_meta(&self, table: &str) -> Option<rusql_core::TableMeta> {
+        self.heap.table_meta(table)
+    }
+
+    fn create_ephemeral_database(&mut self, name: &str) -> Result<(), StorageError> {
+        StorageEngine::create_database(&mut self.heap, name)
+    }
+
+    fn create_ephemeral_table(&mut self, meta: rusql_core::TableMeta) -> Result<(), StorageError> {
+        StorageEngine::create_table(&mut self.heap, meta)
+    }
+
+    fn drop_ephemeral_database(&mut self, name: &str) -> Result<(), StorageError> {
+        StorageEngine::drop_database(&mut self.heap, name)
+    }
+
+    fn drop_ephemeral_table(&mut self, name: &str) -> Result<(), StorageError> {
+        StorageEngine::drop_table(&mut self.heap, name)
+    }
+
     fn drop_column(
         &mut self,
         table: &str,
@@ -849,6 +882,18 @@ impl StorageEngine for ReadOnlyEngine<'_> {
 
     fn set_auto_increment(&mut self, _table: &str, _next: u64) -> Result<(), StorageError> {
         Err(read_only_error())
+    }
+
+    fn store_table_stats(
+        &mut self,
+        _table: &str,
+        _stats: rusql_core::TableStats,
+    ) -> Result<(), StorageError> {
+        Err(read_only_error())
+    }
+
+    fn table_meta(&self, table: &str) -> Option<rusql_core::TableMeta> {
+        self.0.table_meta(table)
     }
 
     fn drop_column(

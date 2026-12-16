@@ -6,7 +6,7 @@ A MySQL 8.0-compatible database written in Rust, built with [Harness Engineering
 
 ## Status
 
-**Developer preview** toward MySQL 8.0 compatibility. **Not a production drop-in for MySQL 8.0.** Tagged preview builds may ship while Phase Z (M199–M210) is open; a drop-in public GA claim is allowed only after M209 + M210 evidence on `main`. Path: [public release roadmap](docs/en/specs/public-release-roadmap.md) · [中文](docs/zh-CN/specs/public-release-roadmap.md). User-facing comparison (what works, what does not, test counts vs MySQL): [rusql vs MySQL test report](docs/en/reports/rusql-vs-mysql.md) · [中文](docs/zh-CN/reports/rusql-vs-mysql.md). Test prerelease `v0.1.0-rc3` reruns the fundamental protocol checklist: [2026-12-16 rc3](docs/en/reports/fundamental-protocol-suite-2026-12-16-rc3.md) · [中文](docs/zh-CN/reports/fundamental-protocol-suite-2026-12-16-rc3.md) (94 match, 4 difference, 0 gap). Earlier records stay at [2026-12-15 rc2](docs/en/reports/fundamental-protocol-suite-2026-12-15-rc2.md) and [rc2 follow-up](docs/en/reports/fundamental-protocol-suite-2026-12-15-rc2-followup.md). `rusql-server --version` prints `0.1.0-rc3`. `VERSION()` stays `8.0.33-rusql`.
+**Developer preview** toward MySQL 8.0 compatibility. **Not a production drop-in for MySQL 8.0.** Tagged preview builds may ship while Phase Z (M199–M210) is open; a drop-in public GA claim is allowed only after M209 + M210 evidence on `main`. Path: [public release roadmap](docs/en/specs/public-release-roadmap.md) · [中文](docs/zh-CN/specs/public-release-roadmap.md). User-facing comparison (what works, what does not, test counts vs MySQL): [rusql vs MySQL test report](docs/en/reports/rusql-vs-mysql.md) · [中文](docs/zh-CN/reports/rusql-vs-mysql.md). Test prerelease `v0.1.0-rc4` reruns the fundamental protocol checklist: [2026-12-16 rc4](docs/en/reports/fundamental-protocol-suite-2026-12-16-rc4.md) · [中文](docs/zh-CN/reports/fundamental-protocol-suite-2026-12-16-rc4.md) (98 match, 0 difference, 0 gap). Summary: [v0.1.0-rc4 test report](docs/en/reports/v0.1.0-rc4-test-report.md) · [中文](docs/zh-CN/reports/v0.1.0-rc4-test-report.md). Earlier records stay at [2026-12-16 rc3](docs/en/reports/fundamental-protocol-suite-2026-12-16-rc3.md), [2026-12-15 rc2](docs/en/reports/fundamental-protocol-suite-2026-12-15-rc2.md), and [rc2 follow-up](docs/en/reports/fundamental-protocol-suite-2026-12-15-rc2-followup.md). `rusql-server --version` prints `0.1.0-rc4`. Issues #362 and #363 stay open. `VERSION()` stays `8.0.33-rusql`.
 
 | Milestone | Status |
 |-----------|--------|
@@ -40,7 +40,7 @@ A MySQL 8.0-compatible database written in Rust, built with [Harness Engineering
 | M27 info_schema++ | Done | `SCHEMATA`, `STATISTICS` |
 | M28 SHOW INDEX | Done | `SHOW INDEX FROM tbl` |
 | M29 mysql-diff | Done | Docker MySQL differential runner |
-| M30 mysql-test subset | Done | 100-case wire harness (`tests/mysql-test/`) |
+| M30 mysql-test subset | Done | 500-case wire harness (`tests/mysql-test/`) |
 | M31 Durable COMMIT WAL | Done | `COMMIT` → WAL replay survives restart |
 | M32 MVCC | Done | Snapshot isolation |
 | M33 Views | Done | `CREATE VIEW` / `CREATE OR REPLACE VIEW` |
@@ -77,7 +77,7 @@ A MySQL 8.0-compatible database written in Rust, built with [Harness Engineering
 | M197 FULLTEXT | Done | `CREATE FULLTEXT INDEX` and `MATCH … AGAINST ('+word' IN BOOLEAN MODE)`; no index is errno 1191; not InnoDB ranking (#350) |
 | M198 Crash recovery | Done | Committed rows survive a kill; torn WAL tail is discarded; not `.ibd` or doublewrite; `@@innodb_file_per_table` is errno 1193 (#351) |
 | M55 Multi-user auth | Done | `CREATE USER` / `DROP USER`, `mysql_native_password` |
-| M60 mysql-test 100+ | Done | 100-case wire harness + CI pass floor |
+| M60 mysql-test 100+ | Done | 500-case wire harness + CI pass floor |
 | M51 CHANGE_USER | Done | `COM_CHANGE_USER`, `COM_RESET_CONNECTION` |
 | M52 Field list / stmt reset | Done | `COM_FIELD_LIST`, `COM_STMT_RESET`, long data |
 | M53 PROCESSLIST | Done | `SHOW PROCESSLIST`, `COM_PROCESS_INFO` |

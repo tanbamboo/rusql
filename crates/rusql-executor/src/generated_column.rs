@@ -143,6 +143,9 @@ mod tests {
             foreign_keys: vec![],
             check_constraints: vec![],
             range_partition: None,
+            table_stats: None,
+            engine_name: None,
+            temporary: false,
         }
     }
 

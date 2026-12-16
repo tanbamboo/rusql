@@ -10,7 +10,7 @@
 
 完整矩阵（可用、桩实现、缺失，以及何时可以尝试 rusql）：[rusql 与 MySQL 测试报告](reports/rusql-vs-mysql.md)。
 
-测试预发布 **0.1.0-rc3**（不是即插即用）：`rusql-server --version` 打印 `0.1.0-rc3`，`SELECT VERSION()` 仍是 `8.0.33-rusql`（握手和 binlog 的标识；清单接受这个字符串）。本标签的基础协议清单见 [fundamental-protocol-suite-2026-12-16-rc3.md](reports/fundamental-protocol-suite-2026-12-16-rc3.md)（94 一致、4 差异、0 缺口）。先前记录仍在 [fundamental-protocol-suite-2026-12-15-rc2.md](reports/fundamental-protocol-suite-2026-12-15-rc2.md) 和 [fundamental-protocol-suite-2026-12-15-rc2-followup.md](reports/fundamental-protocol-suite-2026-12-15-rc2-followup.md)。`USE` 或握手选定数据库之前，`DATABASE()` 为 NULL。`USER()` 和 `SESSION_USER()` 是 `user@客户端地址`（TCP 对端）。`CURRENT_USER()` 是登录账号（默认账号为 `root@%`）。`CONNECTION_ID()` 是本服务器的连接号。不是 SQL 的语句返回 errno 1064 和 SQLSTATE `42000`，文本采用 MySQL 的 “near … at line” 句式（中文界面为对应译文）。`BEGIN` 保持当前库。`NOT NULL`、`UNIQUE`、`CREATE TABLE IF NOT EXISTS`、`DROP VIEW` 和 `DROP DATABASE` 在这些用例上返回与 MySQL 相同的 errno。`SUM` / `MIN` / `MAX`，以及空表上的 `COUNT(*)`，会返回一行。`ORDER BY` 可以使用不在选择列表中的源列。`NOW()` 可能相差一秒。`SHOW DATABASES` 列出 `information_schema`、`mysql`、`performance_schema` 和 `sys`，以及你创建的库。它不列出内部默认目录 `rusql`。`USE rusql` 仍然成功。这三个名字是空库，它们不是 MySQL 的系统目录。`SHOW INDEX` 使用 MySQL 8.0 的 15 列。`RANGE` 帧按排序键的同行组计算。字符串结果使用排序规则 255（`utf8mb4_0900_ai_ci`）。
+测试预发布 **0.1.0-rc4**（不是即插即用）：`rusql-server --version` 打印 `0.1.0-rc4`，`SELECT VERSION()` 仍是 `8.0.33-rusql`（握手和 binlog 的标识；清单接受这个字符串）。本标签的基础协议清单见 [fundamental-protocol-suite-2026-12-16-rc4.md](reports/fundamental-protocol-suite-2026-12-16-rc4.md)（98 一致、0 差异、0 缺口）。摘要：[v0.1.0-rc4-test-report.md](reports/v0.1.0-rc4-test-report.md)。议题 #362 和 #363 仍开放。先前记录仍在 [fundamental-protocol-suite-2026-12-16-rc3.md](reports/fundamental-protocol-suite-2026-12-16-rc3.md)、[fundamental-protocol-suite-2026-12-15-rc2.md](reports/fundamental-protocol-suite-2026-12-15-rc2.md) 和 [fundamental-protocol-suite-2026-12-15-rc2-followup.md](reports/fundamental-protocol-suite-2026-12-15-rc2-followup.md)。`USE` 或握手选定数据库之前，`DATABASE()` 为 NULL。`USER()` 和 `SESSION_USER()` 是 `user@客户端地址`（TCP 对端）。`CURRENT_USER()` 是登录账号（默认账号为 `root@%`）。`CONNECTION_ID()` 是本服务器的连接号。不是 SQL 的语句返回 errno 1064 和 SQLSTATE `42000`，文本采用 MySQL 的 “near … at line” 句式（中文界面为对应译文）。`BEGIN` 保持当前库。`NOT NULL`、`UNIQUE`、`CREATE TABLE IF NOT EXISTS`、`DROP VIEW` 和 `DROP DATABASE` 在这些用例上返回与 MySQL 相同的 errno。`SUM` / `MIN` / `MAX`，以及空表上的 `COUNT(*)`，会返回一行。`ORDER BY` 可以使用不在选择列表中的源列。`NOW()` 可能相差一秒。`SHOW DATABASES` 列出 `information_schema`、`mysql`、`performance_schema` 和 `sys`，以及你创建的库。它不列出内部默认目录 `rusql`。`USE rusql` 仍然成功。这三个名字是空库，它们不是 MySQL 的系统目录。`SHOW INDEX` 使用 MySQL 8.0 的 15 列。`RANGE` 帧按排序键的同行组计算。字符串结果使用排序规则 255（`utf8mb4_0900_ai_ci`）。
 
 ## 前置条件
 
@@ -817,6 +817,40 @@ EXPLAIN SELECT * FROM t WHERE id = 1;
 ```bash
 cargo test -p rusql-executor explain_json
 cargo test -p rusql-server explain_json
+```
+
+### ANALYZE TABLE 直方图（M204）
+
+`ANALYZE TABLE t` 扫描表，在目录行上保存行数和一小段数值直方图（最多四个整数列，每列最多八个桶）。返回列是 `Table`、`Op`、`Msg_type`、`Msg_text`，其中 `Msg_text` 为 `OK`。
+
+```sql
+ANALYZE TABLE t;
+EXPLAIN SELECT * FROM t WHERE n BETWEEN 1 AND 50;
+```
+
+索引列上的 `column BETWEEN low AND high`，`EXPLAIN` 会使用这份直方图。重叠桶覆盖的行数超过一半时，计划是 `type=ALL`（全表扫描）。落在直方图之外的范围仍是索引上的 `type=range`。这些桶是 rusql 的子集，不是 MySQL 的直方图编码，也不会写 InnoDB 的 `rec_per_key`。
+
+```bash
+cargo test -p rusql-planner histogram
+cargo test -p rusql-executor analyze_table
+```
+
+### 哈希连接（M205）
+
+两表 `INNER JOIN` 在 `左行数 * 右行数` 比建哈希表再探测（`左行数 + 右行数`，再加一点余量）更差时使用哈希连接。`EXPLAIN` 的 `Extra` 列写 `Using hash join`。结果行顺序与嵌套循环相同：先按左表行序，匹配的右表行按扫描顺序。较小的连接仍走嵌套循环。`LEFT` / `RIGHT` / `FULL` 仍走嵌套循环。没有 grace-hash 落盘，也不改变隔离级别。
+
+```bash
+cargo test -p rusql-planner hash_join
+cargo test -p rusql-executor hash_join
+```
+
+### 临时表（M206）
+
+`CREATE TEMPORARY TABLE mem (id INT) ENGINE=MEMORY` 只对创建它的那条连接可见。`INSERT` 和 `SELECT` 用的是这张私有表。另一条连接看不到 `mem`。客户端断开后，这张表消失。`ENGINE=InnoDB`（或不写 `ENGINE`）仍是默认，`SHOW CREATE TABLE` 打印 `ENGINE=InnoDB`。`ENGINE=foo` 是 errno **1286**。`SHOW TABLE STATUS` 的 Engine 列是同一个名字。rusql 不实现 MyISAM，也不写 `.ibd` 文件。在已经打开的事务里创建临时表不在这一片里；请用自动提交。
+
+```bash
+cargo test -p rusql-executor temp_engine
+cargo test -p rusql-server temp_engine
 ```
 
 ### INSERT … SET（M143）

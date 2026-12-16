@@ -4,7 +4,7 @@ use std::str::FromStr;
 
 use rusql_core::{
     CheckConstraintMeta, ColumnDef, ForeignKeyMeta, IndexMeta, RangePartitionMeta, TableMeta,
-    DEFAULT_SCHEMA,
+    TableStats, DEFAULT_SCHEMA,
 };
 use serde::{Deserialize, Serialize};
 
@@ -51,6 +51,11 @@ pub enum WalRecord {
     SetAutoIncrement {
         table: String,
         next: u64,
+    },
+    /// `ANALYZE TABLE` catalog stats (M204). Not an InnoDB `rec_per_key` record.
+    SetTableStats {
+        table: String,
+        stats: TableStats,
     },
     Insert {
         table: String,
@@ -160,6 +165,13 @@ impl WalRecord {
         Self::SetAutoIncrement {
             table: table.to_string(),
             next,
+        }
+    }
+
+    pub fn from_set_table_stats(table: &str, stats: &TableStats) -> Self {
+        Self::SetTableStats {
+            table: table.to_string(),
+            stats: stats.clone(),
         }
     }
 

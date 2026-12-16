@@ -2,6 +2,7 @@
 
 mod aggregate;
 mod alter_index;
+mod analyze;
 mod check_constraint;
 mod clone;
 mod create_table_ddl;
@@ -17,6 +18,7 @@ mod generated_column;
 mod group_replication;
 mod info_schema;
 mod invisible_column;
+mod join_hash;
 mod multi_table_dml;
 mod partition_range;
 mod privileges;
@@ -46,6 +48,7 @@ mod show_triggers;
 mod show_warnings;
 mod subquery;
 mod table_lock;
+mod temp_engine;
 mod values_row;
 mod where_filter;
 mod window;
@@ -232,6 +235,23 @@ fn execute_one<E: StorageEngine>(
             }
             validate_foreign_keys(session, &meta)?;
             let unique_names = unique_constraint_names_from_create(create);
+            if create.temporary {
+                return temp_engine::execute_temporary_table(
+                    engine,
+                    session,
+                    create,
+                    meta,
+                    unique_names,
+                );
+            }
+            if let Some(name) = create.engine.as_ref().map(|engine| engine.name.as_str()) {
+                if !name.eq_ignore_ascii_case("InnoDB") {
+                    return Err(ExecError::Mysql {
+                        code: 1286,
+                        message: rusql_i18n::messages::sql_unknown_storage_engine(name),
+                    });
+                }
+            }
             let table_key = table_storage_key(&meta.schema, &meta.name);
             if create.if_not_exists
                 && (session.catalog.get_table(&table_key).is_some()
@@ -412,8 +432,17 @@ fn execute_one<E: StorageEngine>(
             let mut affected = 0u64;
             for name in names {
                 let table = resolve_object_storage_key(session, name)?;
-                match engine.drop_table(&table) {
+                let ephemeral = session.temporary_keys.values().any(|key| key == &table);
+                let dropped = if ephemeral {
+                    engine.drop_ephemeral_table(&table)
+                } else {
+                    engine.drop_table(&table)
+                };
+                match dropped {
                     Ok(()) => {
+                        if ephemeral {
+                            session.temporary_keys.retain(|_, key| key != &table);
+                        }
                         session.catalog.drop_table(&table);
                         info_schema::clear_unique_constraints(&table);
                         affected += 1;
@@ -631,7 +660,7 @@ fn execute_one<E: StorageEngine>(
             let mut names = engine.list_databases();
             // `rusql` is the internal default catalog. MySQL 8.0 has no such schema.
             // `USE rusql` still works; it is only hidden from this list.
-            names.retain(|name| name != "rusql");
+            names.retain(|name| name != "rusql" && !name.starts_with("__rusql_tmp_"));
             for name in ["information_schema", "mysql", "performance_schema", "sys"] {
                 if !names.iter().any(|existing| existing == name) {
                     names.push(name.into());
@@ -1403,6 +1432,9 @@ fn execute_one<E: StorageEngine>(
             ..
         } => execute_text_execute(engine, session, privileges, name, parameters, using),
         Statement::Deallocate { name, .. } => execute_text_deallocate(session, name),
+        Statement::Analyze { table_name, .. } => {
+            analyze::execute_analyze(engine, session, table_name)
+        }
         Statement::Truncate {
             table_names,
             partitions,
@@ -1995,8 +2027,14 @@ fn execute_join_select<E: StorageEngine>(
 
     let left_rows = engine.scan(&left.table_name)?;
     let right_rows = engine.scan(&right.table_name)?;
-    let (table_columns, mut rows) =
-        nested_loop_join(kind, &left, left_rows, &right, right_rows, &key)?;
+    let use_hash = kind == JoinKind::Inner
+        && rusql_planner::choose_join_method(left_rows.len() as u64, right_rows.len() as u64)
+            == rusql_planner::JoinMethod::Hash;
+    let (table_columns, mut rows) = if use_hash {
+        join_hash::hash_inner_join(&left, left_rows, &right, right_rows, &key)?
+    } else {
+        nested_loop_join(kind, &left, left_rows, &right, right_rows, &key)?
+    };
 
     if let Some(filter) = parse_where_with_subqueries(select.selection.as_ref())? {
         rows = filter_inline_rows(engine, session, rows, &table_columns, &filter, &[], None)?;
@@ -2071,6 +2109,9 @@ pub(crate) fn table_meta_from_create(
         foreign_keys,
         check_constraints,
         range_partition: None,
+        table_stats: None,
+        engine_name: None,
+        temporary: false,
     })
 }
 
@@ -2583,14 +2624,20 @@ pub(crate) fn resolve_object_storage_key(
     name: &ObjectName,
 ) -> Result<String, ExecError> {
     let parts: Vec<_> = name.0.iter().map(|i| i.value.as_str()).collect();
-    match parts.as_slice() {
-        [table] => Ok(table_storage_key(session_schema(session), table)),
-        [schema, table] => Ok(table_storage_key(schema, table)),
-        other => Err(ExecError::Message(format!(
-            "unsupported table name: {}",
-            other.join(".")
-        ))),
+    let key = match parts.as_slice() {
+        [table] => table_storage_key(session_schema(session), table),
+        [schema, table] => table_storage_key(schema, table),
+        other => {
+            return Err(ExecError::Message(format!(
+                "unsupported table name: {}",
+                other.join(".")
+            )))
+        }
+    };
+    if let Some(ephemeral) = session.temporary_keys.get(&key) {
+        return Ok(ephemeral.clone());
     }
+    Ok(key)
 }
 
 /// Schema used for unqualified names. An empty session database (no `USE` yet)

@@ -1,0 +1,12 @@
+{
+  "known_gaps": [
+    {
+      "id": "information_schema_events",
+      "reason": "SELECT EVENT_NAME FROM information_schema.EVENTS succeeds, but rusql still returns the full EVENTS column list. MySQL 8.0 returns only EVENT_NAME, so the header does not match (shape_mismatch)."
+    },
+    {
+      "id": "show_binary_logs",
+      "reason": "SHOW BINARY LOGS succeeds. rusql returns Log_name and File_size. MySQL 8.0's header also includes Encrypted, so the shapes do not match (shape_mismatch)."
+    }
+  ]
+}

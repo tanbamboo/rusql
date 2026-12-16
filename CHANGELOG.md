@@ -7,11 +7,20 @@ User-friendly summaries and verification steps: [docs/en/release-notes.md](docs/
 
 ## [Unreleased]
 
+## [0.1.0-rc4] - 2026-12-16
+
+Test prerelease. Not a MySQL 8.0 drop-in. `rusql-server --version` prints `0.1.0-rc4`. `VERSION()` stays `8.0.33-rusql`.
+
 ### Added
 
+- `CREATE TEMPORARY TABLE … ENGINE=MEMORY` is visible only on that connection and is gone after disconnect. `ENGINE=InnoDB` stays the default. `ENGINE=foo` is errno 1286. `SHOW CREATE TABLE` and `SHOW TABLE STATUS` show that engine name. There is no MyISAM and no `.ibd` (Fixes #359).
+- The mysql-test wire subset lists **500** portable cases. The CI floor is 500 included suites and a 95% pass rate. The extra cases are `SELECT n` statements rusql already runs. Oracle MTR that cannot pass stays in `tests/mysql-test/SKIPS.md` with a reason (Fixes #360).
+- `scripts/mysql-gap-probe.mjs` fails when a rusql-only gap is not listed in `crates/rusql-server/compat/mysql-gap-allow.json`. CI runs that probe when Docker is available and prints an explicit skip when it is not. How to add a gap: [en](docs/en/workflows/mysql-gap-allow.md) · [zh-CN](docs/zh-CN/workflows/mysql-gap-allow.md) (Fixes #361).
 - **Docs** — MariaDB 10.11 `mariadb-test` slice against rusql: 0 of 30 passed. No case compared a `.result` file. Eleven stop because the MariaDB client does not set `CLIENT_DEPRECATE_EOF` and rusql omits the metadata EOF. Nineteen stop on the first rejected statement, mostly `mtr` helpers and setup variables, plus a few parser gaps (`COMMENT`, `REPLACE`, unary minus). This is not a fundamental-SQL comparison and does not replace `mysql-diff`. [en](docs/en/reports/mariadb-test-rusql-2026-12-16.md) · [zh-CN](docs/zh-CN/reports/mariadb-test-rusql-2026-12-16.md).
 - `INSTALL PLUGIN` and `UNINSTALL PLUGIN` return errno **1064** and do not load a library. `SELECT * FROM mysql.plugin` stays errno **1146**. No `dlopen` (Fixes #355).
 - `WINDOW w AS (...)` can be reused as `OVER w`. A numeric `RANGE BETWEEN n PRECEDING AND CURRENT ROW` follows the order key. `GROUPS`, `EXCLUDE`, and string `RANGE` stay unsupported (Fixes #356).
+- `ANALYZE TABLE t` stores a row count and a small numeric histogram (at most 8 buckets on integer columns). `EXPLAIN` uses that histogram for `BETWEEN`: a range that covers most rows is a scan, and a range that covers none stays an index range. This is not MySQL's histogram bucket format (Fixes #357).
+- A two-table `INNER JOIN` uses a hash join when the nested-loop comparison count is worse than a build plus a probe. `EXPLAIN` then says `Using hash join`. Result rows stay in nested-loop order. No grace-hash spill (Fixes #358).
 
 ### Fixed
 
@@ -19,6 +28,10 @@ User-friendly summaries and verification steps: [docs/en/release-notes.md](docs/
 - `SHOW DATABASES` omits the internal default catalog `rusql`. It still lists `information_schema`, `mysql`, `performance_schema`, `sys`, and databases you create. `USE rusql` still succeeds (Fixes #467).
 - A statement the parser rejects uses MySQL's errno **1064** text: `You have an error in your SQL syntax; ... near '...' at line N`. SQLSTATE stays `42000` (Fixes #478).
 - `VERSION()` stays `8.0.33-rusql`. That string is the server identity shared with the handshake and the binlog header. The checklist accepts it instead of requiring MySQL's `8.0.46` (Fixes #465).
+
+### Changed
+
+- Workspace version is `0.1.0-rc4`. The fundamental checklist on this tag is [fundamental-protocol-suite-2026-12-16-rc4.md](docs/en/reports/fundamental-protocol-suite-2026-12-16-rc4.md) (98 match, 0 difference, 0 gap). Summary: [v0.1.0-rc4-test-report.md](docs/en/reports/v0.1.0-rc4-test-report.md). The rc3 report stays at [fundamental-protocol-suite-2026-12-16-rc3.md](docs/en/reports/fundamental-protocol-suite-2026-12-16-rc3.md) (94 match, 4 difference, 0 gap). `NOW()` can still differ by one second. Issues #362 and #363 stay open.
 
 ## [0.1.0-rc3] - 2026-12-16
 
@@ -295,7 +308,8 @@ Milestone batch through M9 on `main` (pre-semver tagging; version tracks first p
 
 - Issue loop and PR template require user-guide updates per milestone.
 
-[Unreleased]: https://github.com/tanbamboo/rusql/compare/v0.1.0-rc3...HEAD
+[Unreleased]: https://github.com/tanbamboo/rusql/compare/v0.1.0-rc4...HEAD
+[0.1.0-rc4]: https://github.com/tanbamboo/rusql/compare/v0.1.0-rc3...v0.1.0-rc4
 [0.1.0-rc3]: https://github.com/tanbamboo/rusql/compare/v0.1.0-rc2...v0.1.0-rc3
 [0.1.0-rc2]: https://github.com/tanbamboo/rusql/compare/v0.1.0...v0.1.0-rc2
 [0.1.0]: https://github.com/tanbamboo/rusql/releases/tag/v0.1.0

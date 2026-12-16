@@ -78,3 +78,21 @@ jobs:
         with:
           node-version: '22'
       - run: node scripts/mysql-test-subset.mjs
+
+  # Docker mysql:8.0 is the oracle. A runner without a working Docker daemon skips.
+  mysql-gap-probe:
+    runs-on: ubuntu-24.04
+    needs: harness-validate
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Gap probe, or skip when Docker is not available
+        run: |
+          if ! docker info >/dev/null 2>&1; then
+            echo "SKIP: Docker is not available on this runner"
+            exit 0
+          fi
+          node scripts/mysql-gap-probe.mjs

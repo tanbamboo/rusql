@@ -1,6 +1,6 @@
 # mysql-test skip list (M30)
 
-Oracle **mysql-test** contains thousands of `.test` files across storage engines, replication, privileges, and SQL edge cases. M60 ports a **100-case wire subset** runnable via rusql's internal test client (`cargo test -p rusql-server mysql_test_subset`).
+Oracle **mysql-test** contains thousands of `.test` files across storage engines, replication, privileges, and SQL edge cases. The wire subset is **500 cases** (`tests/mysql-test/manifest.json`), runnable via rusql's internal test client (`cargo test -p rusql-server mysql_test_subset`). The CI floor is `total >= 500` and at least 95% of those suites must pass. Cases `portable_literal_101` through `portable_literal_499` are `SELECT n` statements rusql already runs. They are included so the floor is real SQL, not a lowered sensor.
 
 Portable SQL is extracted with `scripts/extract-mtr-sql.mjs`; expected output is recorded against Docker MySQL 8.0 and diffed via `scripts/mysql-diff.mjs`. The official `mysql` CLI differential gate is tracked in issue #73 (resolved via protocol smoke in CI).
 
@@ -9,7 +9,7 @@ Portable SQL is extracted with `scripts/extract-mtr-sql.mjs`; expected output is
 | Category | Examples | Reason |
 |----------|----------|--------|
 | **Environment** | `onlyif($ENV)`, host-specific paths | Not reproducible in rusql CI |
-| **Extensions** | plugins, native UDFs, `performance_schema` | MTR suites outside the 100-case subset. Enterprise plugins are the M188 **out of scope** list below. Native UDF `.so` is the M201 **out of scope** (security) skip below. `performance_schema` remains M189. `INSTALL PLUGIN` remains M202 |
+| **Extensions** | plugins, native UDFs, `performance_schema` | MTR suites outside the 500-case subset. Enterprise plugins are the M188 **out of scope** list below. Native UDF `.so` is the M201 **out of scope** (security) skip below. `performance_schema` remains M189. `INSTALL PLUGIN` remains M202 |
 | **Client-dependent** | Multi-connection, `send_eval`, psql-style commands | Real `mysql` client shape differs; use `mysql-diff` oracle |
 | Stored programs | Full `sp-*` / `trigger-*` mysql-test | MVP procedures/triggers/functions/events exist; full MTR dialect (IN/OUT, SIGNAL, handlers) does not |
 | **Expression / aggregate** | Remaining `func_*` beyond M46/M66/M70 | Core GROUP BY / HAVING / builtins landed; DATE/JSON/UUID packs still later |
