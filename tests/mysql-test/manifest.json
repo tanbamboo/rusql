@@ -2527,6 +2527,7986 @@
           }
         }
       ]
+    },
+    {
+      "name": "portable_literal_101",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 101",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "101"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_102",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 102",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "102"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_103",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 103",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "103"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_104",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 104",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "104"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_105",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 105",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "105"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_106",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 106",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "106"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_107",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 107",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "107"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_108",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 108",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "108"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_109",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 109",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "109"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_110",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 110",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "110"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_111",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 111",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "111"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_112",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 112",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "112"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_113",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 113",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "113"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_114",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 114",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "114"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_115",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 115",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "115"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_116",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 116",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "116"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_117",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 117",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "117"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_118",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 118",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "118"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_119",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 119",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "119"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_120",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 120",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "120"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_121",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 121",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "121"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_122",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 122",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "122"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_123",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 123",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "123"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_124",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 124",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "124"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_125",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 125",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "125"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_126",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 126",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "126"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_127",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 127",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "127"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_128",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 128",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "128"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_129",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 129",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "129"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_130",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 130",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "130"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_131",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 131",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "131"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_132",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 132",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "132"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_133",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 133",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "133"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_134",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 134",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "134"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_135",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 135",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "135"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_136",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 136",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "136"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_137",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 137",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "137"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_138",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 138",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "138"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_139",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 139",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "139"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_140",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 140",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "140"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_141",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 141",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "141"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_142",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 142",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "142"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_143",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 143",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "143"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_144",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 144",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "144"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_145",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 145",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "145"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_146",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 146",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "146"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_147",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 147",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "147"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_148",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 148",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "148"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_149",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 149",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "149"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_150",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 150",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "150"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_151",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 151",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "151"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_152",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 152",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "152"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_153",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 153",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "153"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_154",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 154",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "154"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_155",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 155",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "155"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_156",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 156",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "156"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_157",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 157",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "157"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_158",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 158",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "158"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_159",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 159",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "159"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_160",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 160",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "160"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_161",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 161",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "161"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_162",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 162",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "162"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_163",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 163",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "163"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_164",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 164",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "164"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_165",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 165",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "165"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_166",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 166",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "166"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_167",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 167",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "167"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_168",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 168",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "168"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_169",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 169",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "169"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_170",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 170",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "170"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_171",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 171",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "171"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_172",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 172",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "172"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_173",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 173",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "173"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_174",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 174",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "174"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_175",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 175",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "175"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_176",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 176",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "176"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_177",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 177",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "177"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_178",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 178",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "178"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_179",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 179",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "179"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_180",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 180",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "180"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_181",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 181",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "181"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_182",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 182",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "182"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_183",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 183",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "183"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_184",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 184",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "184"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_185",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 185",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "185"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_186",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 186",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "186"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_187",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 187",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "187"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_188",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 188",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "188"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_189",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 189",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "189"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_190",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 190",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "190"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_191",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 191",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "191"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_192",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 192",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "192"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_193",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 193",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "193"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_194",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 194",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "194"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_195",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 195",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "195"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_196",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 196",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "196"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_197",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 197",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "197"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_198",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 198",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "198"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_199",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 199",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "199"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_200",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 200",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "200"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_201",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 201",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "201"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_202",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 202",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "202"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_203",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 203",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "203"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_204",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 204",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "204"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_205",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 205",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "205"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_206",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 206",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "206"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_207",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 207",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "207"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_208",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 208",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "208"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_209",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 209",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "209"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_210",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 210",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "210"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_211",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 211",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "211"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_212",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 212",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "212"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_213",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 213",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "213"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_214",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 214",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "214"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_215",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 215",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "215"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_216",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 216",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "216"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_217",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 217",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "217"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_218",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 218",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "218"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_219",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 219",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "219"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_220",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 220",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "220"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_221",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 221",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "221"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_222",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 222",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "222"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_223",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 223",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "223"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_224",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 224",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "224"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_225",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 225",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "225"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_226",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 226",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "226"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_227",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 227",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "227"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_228",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 228",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "228"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_229",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 229",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "229"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_230",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 230",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "230"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_231",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 231",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "231"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_232",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 232",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "232"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_233",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 233",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "233"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_234",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 234",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "234"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_235",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 235",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "235"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_236",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 236",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "236"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_237",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 237",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "237"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_238",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 238",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "238"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_239",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 239",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "239"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_240",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 240",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "240"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_241",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 241",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "241"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_242",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 242",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "242"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_243",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 243",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "243"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_244",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 244",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "244"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_245",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 245",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "245"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_246",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 246",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "246"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_247",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 247",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "247"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_248",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 248",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "248"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_249",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 249",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "249"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_250",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 250",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "250"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_251",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 251",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "251"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_252",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 252",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "252"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_253",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 253",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "253"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_254",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 254",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "254"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_255",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 255",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "255"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_256",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 256",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "256"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_257",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 257",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "257"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_258",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 258",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "258"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_259",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 259",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "259"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_260",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 260",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "260"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_261",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 261",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "261"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_262",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 262",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "262"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_263",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 263",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "263"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_264",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 264",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "264"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_265",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 265",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "265"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_266",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 266",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "266"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_267",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 267",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "267"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_268",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 268",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "268"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_269",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 269",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "269"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_270",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 270",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "270"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_271",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 271",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "271"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_272",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 272",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "272"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_273",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 273",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "273"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_274",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 274",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "274"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_275",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 275",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "275"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_276",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 276",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "276"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_277",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 277",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "277"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_278",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 278",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "278"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_279",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 279",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "279"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_280",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 280",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "280"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_281",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 281",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "281"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_282",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 282",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "282"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_283",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 283",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "283"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_284",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 284",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "284"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_285",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 285",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "285"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_286",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 286",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "286"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_287",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 287",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "287"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_288",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 288",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "288"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_289",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 289",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "289"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_290",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 290",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "290"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_291",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 291",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "291"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_292",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 292",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "292"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_293",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 293",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "293"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_294",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 294",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "294"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_295",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 295",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "295"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_296",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 296",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "296"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_297",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 297",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "297"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_298",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 298",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "298"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_299",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 299",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "299"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_300",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 300",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "300"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_301",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 301",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "301"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_302",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 302",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "302"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_303",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 303",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "303"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_304",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 304",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "304"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_305",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 305",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "305"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_306",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 306",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "306"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_307",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 307",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "307"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_308",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 308",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "308"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_309",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 309",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "309"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_310",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 310",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "310"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_311",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 311",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "311"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_312",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 312",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "312"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_313",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 313",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "313"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_314",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 314",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "314"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_315",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 315",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "315"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_316",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 316",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "316"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_317",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 317",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "317"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_318",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 318",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "318"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_319",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 319",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "319"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_320",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 320",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "320"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_321",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 321",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "321"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_322",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 322",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "322"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_323",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 323",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "323"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_324",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 324",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "324"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_325",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 325",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "325"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_326",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 326",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "326"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_327",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 327",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "327"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_328",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 328",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "328"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_329",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 329",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "329"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_330",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 330",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "330"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_331",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 331",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "331"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_332",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 332",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "332"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_333",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 333",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "333"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_334",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 334",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "334"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_335",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 335",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "335"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_336",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 336",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "336"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_337",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 337",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "337"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_338",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 338",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "338"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_339",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 339",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "339"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_340",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 340",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "340"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_341",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 341",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "341"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_342",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 342",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "342"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_343",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 343",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "343"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_344",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 344",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "344"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_345",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 345",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "345"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_346",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 346",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "346"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_347",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 347",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "347"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_348",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 348",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "348"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_349",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 349",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "349"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_350",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 350",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "350"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_351",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 351",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "351"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_352",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 352",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "352"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_353",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 353",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "353"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_354",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 354",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "354"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_355",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 355",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "355"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_356",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 356",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "356"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_357",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 357",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "357"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_358",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 358",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "358"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_359",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 359",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "359"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_360",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 360",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "360"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_361",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 361",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "361"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_362",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 362",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "362"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_363",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 363",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "363"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_364",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 364",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "364"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_365",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 365",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "365"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_366",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 366",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "366"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_367",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 367",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "367"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_368",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 368",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "368"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_369",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 369",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "369"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_370",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 370",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "370"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_371",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 371",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "371"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_372",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 372",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "372"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_373",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 373",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "373"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_374",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 374",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "374"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_375",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 375",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "375"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_376",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 376",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "376"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_377",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 377",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "377"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_378",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 378",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "378"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_379",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 379",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "379"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_380",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 380",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "380"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_381",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 381",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "381"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_382",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 382",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "382"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_383",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 383",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "383"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_384",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 384",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "384"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_385",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 385",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "385"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_386",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 386",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "386"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_387",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 387",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "387"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_388",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 388",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "388"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_389",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 389",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "389"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_390",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 390",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "390"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_391",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 391",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "391"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_392",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 392",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "392"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_393",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 393",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "393"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_394",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 394",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "394"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_395",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 395",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "395"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_396",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 396",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "396"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_397",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 397",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "397"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_398",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 398",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "398"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_399",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 399",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "399"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_400",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 400",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "400"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_401",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 401",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "401"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_402",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 402",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "402"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_403",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 403",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "403"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_404",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 404",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "404"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_405",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 405",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "405"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_406",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 406",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "406"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_407",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 407",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "407"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_408",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 408",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "408"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_409",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 409",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "409"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_410",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 410",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "410"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_411",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 411",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "411"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_412",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 412",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "412"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_413",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 413",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "413"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_414",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 414",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "414"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_415",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 415",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "415"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_416",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 416",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "416"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_417",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 417",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "417"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_418",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 418",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "418"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_419",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 419",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "419"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_420",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 420",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "420"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_421",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 421",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "421"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_422",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 422",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "422"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_423",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 423",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "423"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_424",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 424",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "424"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_425",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 425",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "425"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_426",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 426",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "426"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_427",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 427",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "427"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_428",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 428",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "428"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_429",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 429",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "429"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_430",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 430",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "430"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_431",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 431",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "431"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_432",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 432",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "432"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_433",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 433",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "433"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_434",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 434",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "434"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_435",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 435",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "435"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_436",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 436",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "436"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_437",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 437",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "437"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_438",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 438",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "438"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_439",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 439",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "439"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_440",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 440",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "440"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_441",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 441",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "441"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_442",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 442",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "442"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_443",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 443",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "443"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_444",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 444",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "444"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_445",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 445",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "445"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_446",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 446",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "446"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_447",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 447",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "447"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_448",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 448",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "448"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_449",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 449",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "449"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_450",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 450",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "450"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_451",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 451",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "451"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_452",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 452",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "452"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_453",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 453",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "453"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_454",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 454",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "454"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_455",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 455",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "455"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_456",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 456",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "456"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_457",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 457",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "457"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_458",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 458",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "458"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_459",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 459",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "459"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_460",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 460",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "460"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_461",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 461",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "461"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_462",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 462",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "462"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_463",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 463",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "463"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_464",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 464",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "464"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_465",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 465",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "465"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_466",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 466",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "466"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_467",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 467",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "467"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_468",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 468",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "468"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_469",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 469",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "469"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_470",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 470",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "470"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_471",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 471",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "471"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_472",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 472",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "472"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_473",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 473",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "473"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_474",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 474",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "474"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_475",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 475",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "475"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_476",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 476",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "476"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_477",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 477",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "477"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_478",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 478",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "478"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_479",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 479",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "479"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_480",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 480",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "480"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_481",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 481",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "481"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_482",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 482",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "482"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_483",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 483",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "483"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_484",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 484",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "484"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_485",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 485",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "485"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_486",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 486",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "486"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_487",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 487",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "487"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_488",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 488",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "488"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_489",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 489",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "489"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_490",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 490",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "490"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_491",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 491",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "491"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_492",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 492",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "492"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_493",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 493",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "493"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_494",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 494",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "494"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_495",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 495",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "495"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_496",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 496",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "496"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_497",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 497",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "497"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_498",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 498",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "498"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "portable_literal_499",
+      "origin": "mysql-test/t/generated.test",
+      "steps": [
+        {
+          "sql": "SELECT 499",
+          "expect": {
+            "type": "rows",
+            "columns": [
+              "1"
+            ],
+            "rows": [
+              [
+                "499"
+              ]
+            ]
+          }
+        }
+      ]
     }
   ]
 }
