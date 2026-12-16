@@ -8,16 +8,26 @@
 
 ## 未发布
 
-**内容**：MySQL 差距探测在允许清单之外的仅 rusql 差距上失败。CI 在 Docker 可用时运行它，Docker 不可用时用明确原因跳过。如何登记一条差距：[mysql-gap-allow.md](workflows/mysql-gap-allow.md)。mysql-test 连线子集现在列出 500 个可移植用例，其中包括 rusql 已经能跑的 `SELECT n`。CI 下限是 500 个套件。跑不过的套件仍写在 `tests/mysql-test/SKIPS.md`。`CREATE TEMPORARY TABLE … ENGINE=MEMORY` 只在这条连接上可见，断开后消失。`ENGINE=InnoDB` 仍是默认。`ENGINE=foo` 是 errno 1286。`SHOW CREATE TABLE` 和 `SHOW TABLE STATUS` 会显示这个引擎名。没有 MyISAM，也没有 `.ibd`。较大的两表 `INNER JOIN` 使用哈希连接，`EXPLAIN` 会写上 `Using hash join`。结果行与嵌套循环连接相同。没有 grace-hash 落盘。`ANALYZE TABLE t` 保存行数和一小段数值直方图。`BETWEEN` 的 `EXPLAIN` 会用它：覆盖大部分行的范围走全表扫描，落在直方图之外的范围仍走索引范围。这些桶不是 MySQL 的直方图格式。`WINDOW w AS (...)` 可被 `OVER w` 复用。数值 `RANGE` 偏移按排序键计算。`GROUPS` 和字符串 `RANGE` 仍不支持。`INSTALL PLUGIN` 和 `UNINSTALL PLUGIN` 返回 errno **1064**。rusql 不会加载指定的库。`SELECT * FROM mysql.plugin` 仍是 errno **1146**。ADR：[adr-m202-plugin-loader.md](architecture/adr-m202-plugin-loader.md)。`USER()` 和 `SESSION_USER()` 返回 `user@客户端地址`。`CURRENT_USER()` 仍是 `user@账号主机`。`CONNECTION_ID()` 仍是本服务器的连接号，所以不会等于另一进程里 MySQL 的连接号。`SHOW DATABASES` 不再列出内部目录 `rusql`。`USE rusql` 仍然成功。解析失败使用 MySQL 的 errno 1064 措辞（`near '...' at line N` 的中文对应句）。SQLSTATE 仍是 `42000`。`VERSION()` 有意保持 `8.0.33-rusql`：握手和 binlog 头使用同一个标识，清单按这个标识判定，而不是要求变成 MySQL 的 `8.0.46`。```bashcargo test -p rusql-executor session_info_functions_with_session
+## 最新：测试预发布 0.1.0-rc4（2026-12-16）
+
+**内容**：开发者预览测试标签，不是即插即用。`rusql-server --version` 打印 `0.1.0-rc4`。`SELECT VERSION()` 仍是 `8.0.33-rusql`。rc3 是上一个标签。议题 [#362](https://github.com/tanbamboo/rusql/issues/362)（M209）和 [#363](https://github.com/tanbamboo/rusql/issues/363)（M210）仍开放，所以这不是 MySQL 8.0 即插即用。
+
+`USER()` 和 `SESSION_USER()` 返回 `user@客户端地址`。`CURRENT_USER()` 仍是 `user@账号主机`。`CONNECTION_ID()` 是本服务器的连接号。`SHOW DATABASES` 不列出内部库 `rusql`。解析失败使用 MySQL 的 errno 1064 句式（`near '...' at line N`）。`VERSION()` 故意保持 `8.0.33-rusql`：握手和 binlog 头使用同一个标识。
+
+`INSTALL PLUGIN` 和 `UNINSTALL PLUGIN` 返回 errno **1064**。rusql 不加载那个库。`WINDOW w AS (...)` 可以被 `OVER w` 复用。`ANALYZE TABLE t` 保存行数和一个小的数值直方图。较大的两表 `INNER JOIN` 会使用哈希连接，`EXPLAIN` 写 `Using hash join`。`CREATE TEMPORARY TABLE … ENGINE=MEMORY` 只在这条连接上存在，断开后消失。`ENGINE=InnoDB` 仍是默认。`ENGINE=foo` 是 errno 1286。mysql-test 连线子集列出 500 个可移植用例。CI 下限是 500 个套件。MySQL 差距探测会在允许清单之外的仅 rusql 差距上失败。
+
+本标签清单：98 一致、0 差异、0 缺口。报告：[fundamental-protocol-suite-2026-12-16-rc4.md](reports/fundamental-protocol-suite-2026-12-16-rc4.md)。摘要：[v0.1.0-rc4-test-report.md](reports/v0.1.0-rc4-test-report.md)。
+
+对 rusql 跑 MariaDB 10.11 的 `mariadb-test` 切片仍然是 30 条里 0 条通过。这不取代 `mysql-diff`，也不表示 MySQL 8.0 已经完成。报告：[mariadb-test-rusql-2026-12-16.md](reports/mariadb-test-rusql-2026-12-16.md)。
+
+```bash
+cargo test
+python3 scripts/fundamental-protocol-suite.py
+node scripts/mysql-diff.mjs
+node scripts/mysql-gap-probe.mjs
 ```
 
-```sql
-SELECT USER(), CURRENT_USER(), CONNECTION_ID();
-```
-
-**内容**：对 rusql `0.1.0-rc3` 跑了 MariaDB 10.11 的 `mariadb-test` 切片。30 条里 0 条通过。MariaDB 客户端不置 `CLIENT_DEPRECATE_EOF`，rusql 的文本结果集没有元数据 EOF，客户端以错误 2000 停止（空结果则会挂起）。`mariadb-test-run --extern` 在 `SHOW VARIABLES` 上中止。MariaDB 记录的是自己的 `.result`；`.rdiff` 用于 MariaDB 的 combination，`/*!50700*/` 注释被忽略，`/*M!*/` 注释会执行。这不取代 `mysql-diff`，也不表示 MySQL 8.0 已经完成。报告：[mariadb-test-rusql-2026-12-16.md](reports/mariadb-test-rusql-2026-12-16.md)。
-
-## 最新：测试预发布 0.1.0-rc3（2026-12-16）
+## 先前：测试预发布 0.1.0-rc3（2026-12-16）
 
 **内容**：开发者预览测试标签，不是即插即用。`rusql-server --version` 打印 `0.1.0-rc3`。`SELECT VERSION()` 仍是 `8.0.33-rusql`。这个标签包含原先没有新标签的后续修复：空库 `mysql`、`performance_schema` 和 `sys`，MySQL 8.0 的 15 列 `SHOW INDEX`，包含排序键同行的 `RANGE` 帧，以及排序规则 255，官方客户端打印 `苹果`。本标签清单：94 一致、4 差异、0 缺口。报告：[fundamental-protocol-suite-2026-12-16-rc3.md](reports/fundamental-protocol-suite-2026-12-16-rc3.md)。
 
