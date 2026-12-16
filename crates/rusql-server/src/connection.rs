@@ -400,6 +400,7 @@ where
     let _disconnect = audit
         .clone()
         .map(|log| DisconnectAudit::arm(log, Arc::clone(&audit_user)));
+    let engine_for_temp = Arc::clone(&engine);
     let result = run_command_loop(
         stream,
         hs,
@@ -421,6 +422,11 @@ where
         error_log.clone(),
     )
     .await;
+    {
+        let schema = format!("__rusql_tmp_{conn_id}");
+        let mut eng = engine_for_temp.write().await;
+        let _ = rusql_storage::StorageEngine::drop_ephemeral_database(&mut *eng, &schema);
+    }
     user_locks.release_all(conn_id);
     finish_open_txn(&open_txns, conn_id);
     release_session_row_locks(&open_txns, &row_locks, conn_id);

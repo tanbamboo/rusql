@@ -284,6 +284,8 @@ pub fn apply_wal_record(heap: &mut HeapEngine, record: WalRecord) -> Result<(), 
             check_constraints,
             range_partition,
             table_stats: None,
+            engine_name: None,
+            temporary: false,
         }),
         WalRecord::SetAutoIncrement { table, next } => heap.set_auto_increment(&table, next),
         WalRecord::SetTableStats { table, stats } => heap.store_table_stats(&table, stats),
@@ -620,6 +622,22 @@ impl StorageEngine for PersistentEngine {
 
     fn table_meta(&self, table: &str) -> Option<rusql_core::TableMeta> {
         self.heap.table_meta(table)
+    }
+
+    fn create_ephemeral_database(&mut self, name: &str) -> Result<(), StorageError> {
+        StorageEngine::create_database(&mut self.heap, name)
+    }
+
+    fn create_ephemeral_table(&mut self, meta: rusql_core::TableMeta) -> Result<(), StorageError> {
+        StorageEngine::create_table(&mut self.heap, meta)
+    }
+
+    fn drop_ephemeral_database(&mut self, name: &str) -> Result<(), StorageError> {
+        StorageEngine::drop_database(&mut self.heap, name)
+    }
+
+    fn drop_ephemeral_table(&mut self, name: &str) -> Result<(), StorageError> {
+        StorageEngine::drop_table(&mut self.heap, name)
     }
 
     fn drop_column(

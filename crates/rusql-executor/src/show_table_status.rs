@@ -86,14 +86,35 @@ pub(crate) fn list_show_tables<E: StorageEngine>(
                     .unwrap_or_else(|| v.clone())
             }),
     );
+    for normal in session.temporary_keys.keys() {
+        if db == CORE_DEFAULT_SCHEMA {
+            if !normal.contains('.') {
+                tables.push(normal.clone());
+            }
+        } else if let Some(rest) = normal.strip_prefix(&format!("{db}.")) {
+            if !rest.contains('.') {
+                tables.push(rest.to_string());
+            }
+        }
+    }
     tables.sort();
     tables.dedup();
     tables
 }
 
 fn table_status_row<E: StorageEngine>(engine: &E, session: &Session, db: &str, name: &str) -> Row {
-    let key = table_storage_key(db, name);
+    let normal = table_storage_key(db, name);
+    let key = session
+        .temporary_keys
+        .get(&normal)
+        .cloned()
+        .unwrap_or(normal);
     let rows = engine.row_count(&key).unwrap_or(0).to_string();
+    let engine_cell = session
+        .catalog
+        .get_table(&key)
+        .and_then(|meta| meta.engine_name.clone())
+        .unwrap_or_else(|| STUB_ENGINE.to_string());
     let auto_increment = session
         .catalog
         .get_table(&key)
@@ -102,7 +123,7 @@ fn table_status_row<E: StorageEngine>(engine: &E, session: &Session, db: &str, n
         .unwrap_or_default();
     vec![
         name.to_string(),
-        STUB_ENGINE.to_string(),
+        engine_cell,
         STUB_VERSION.to_string(),
         STUB_ROW_FORMAT.to_string(),
         rows,

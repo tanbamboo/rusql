@@ -174,6 +174,19 @@ pub trait StorageEngine: Send + Sync {
         let _ = table;
         None
     }
+    /// Create a table that must not be written to the durable log (M206 `ENGINE=MEMORY`).
+    fn create_ephemeral_database(&mut self, name: &str) -> Result<(), StorageError> {
+        self.create_database(name)
+    }
+    fn create_ephemeral_table(&mut self, meta: TableMeta) -> Result<(), StorageError> {
+        self.create_table(meta)
+    }
+    fn drop_ephemeral_database(&mut self, name: &str) -> Result<(), StorageError> {
+        self.drop_database(name)
+    }
+    fn drop_ephemeral_table(&mut self, name: &str) -> Result<(), StorageError> {
+        self.drop_table(name)
+    }
     fn drop_column(
         &mut self,
         table: &str,

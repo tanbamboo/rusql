@@ -1112,6 +1112,15 @@ cargo test -p rusql-planner hash_join
 cargo test -p rusql-executor hash_join
 ```
 
+### Temporary tables (M206)
+
+`CREATE TEMPORARY TABLE mem (id INT) ENGINE=MEMORY` is visible only on the connection that created it. `INSERT` and `SELECT` use that private table. A second connection does not see `mem`. After the client disconnects, the table is gone. `ENGINE=InnoDB` (or no `ENGINE` clause) is the usual default and `SHOW CREATE TABLE` prints `ENGINE=InnoDB`. `ENGINE=foo` is errno **1286**. `SHOW TABLE STATUS` puts the same engine name in the Engine column. rusql does not implement MyISAM and does not write an `.ibd` file. A temporary table created inside an open transaction is not part of this slice; use autocommit.
+
+```bash
+cargo test -p rusql-executor temp_engine
+cargo test -p rusql-server temp_engine
+```
+
 ```bash
 cargo test -p rusql-executor explain_json
 cargo test -p rusql-server explain_json

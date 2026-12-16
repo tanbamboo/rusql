@@ -327,6 +327,12 @@ pub struct TableMeta {
     /// `ANALYZE TABLE` row count and a small numeric histogram (M204).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub table_stats: Option<TableStats>,
+    /// `ENGINE=` name. `None` displays as InnoDB, the rusql default (M206).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_name: Option<String>,
+    /// Session-scoped table. Not written to the durable WAL (M206).
+    #[serde(default)]
+    pub temporary: bool,
 }
 
 impl Default for TableMeta {
@@ -340,6 +346,8 @@ impl Default for TableMeta {
             check_constraints: Vec::new(),
             range_partition: None,
             table_stats: None,
+            engine_name: None,
+            temporary: false,
         }
     }
 }
@@ -636,6 +644,8 @@ pub struct Session {
     pub result_collation: u16,
     /// Roles activated by `SET ROLE` on this connection. Not written to `mysql.user.json`.
     pub active_roles: Vec<Account>,
+    /// Normal storage key (`t` or `db.t`) to the ephemeral key of a temporary table (M206).
+    pub temporary_keys: HashMap<String, String>,
 }
 
 impl Session {
@@ -660,6 +670,7 @@ impl Session {
             client_delimiter: ";".to_string(),
             result_collation: 255,
             active_roles: Vec::new(),
+            temporary_keys: HashMap::new(),
         }
     }
 

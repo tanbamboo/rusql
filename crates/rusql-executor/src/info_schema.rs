@@ -281,8 +281,9 @@ pub fn show_create_table(meta: &TableMeta) -> QueryResult {
         piece.push(')');
         parts.push(piece);
     }
+    let engine_name = meta.engine_name.as_deref().unwrap_or("InnoDB");
     let mut ddl = format!(
-        "CREATE TABLE `{}` (\n  {}\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
+        "CREATE TABLE `{}` (\n  {}\n) ENGINE={engine_name} DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
         meta.name,
         parts.join(",\n  ")
     );
