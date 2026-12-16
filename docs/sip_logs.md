@@ -23,4 +23,4 @@ Write the proposal from the English text. Update the product specification and r
 | Negative constraints | No edits under `crates/`. No edit to `CONSTITUTION.md`. No edit to the MySQL parity or public-release roadmaps. No direct commit on `main`. |
 | Risks | Two open feedback pull requests can both append the same log and conflict; rebase the later one. A parity gap reported in chat must still link the open milestone issue when one exists, so this intake path does not replace the roadmap. |
 | Branch | `cursor/user-feedback-rules-081e` |
-| Pull request | Pending until the pull request is opened. |
+| Pull request | https://github.com/tanbamboo/rusql/pull/560 |
