@@ -6,6 +6,18 @@
 
 ---
 
+## 未发布
+
+**内容**：`USER()` 和 `SESSION_USER()` 返回 `user@客户端地址`。`CURRENT_USER()` 仍是 `user@账号主机`。`CONNECTION_ID()` 仍是本服务器的连接号，所以不会等于另一进程里 MySQL 的连接号。
+
+```bash
+cargo test -p rusql-executor session_info_functions_with_session
+```
+
+```sql
+SELECT USER(), CURRENT_USER(), CONNECTION_ID();
+```
+
 ## 最新：测试预发布 0.1.0-rc3（2026-12-16）
 
 **内容**：开发者预览测试标签，不是即插即用。`rusql-server --version` 打印 `0.1.0-rc3`。`SELECT VERSION()` 仍是 `8.0.33-rusql`。这个标签包含原先没有新标签的后续修复：空库 `mysql`、`performance_schema` 和 `sys`，MySQL 8.0 的 15 列 `SHOW INDEX`，包含排序键同行的 `RANGE` 帧，以及排序规则 255，官方客户端打印 `苹果`。本标签清单：94 一致、4 差异、0 缺口。报告：[fundamental-protocol-suite-2026-12-16-rc3.md](reports/fundamental-protocol-suite-2026-12-16-rc3.md)。

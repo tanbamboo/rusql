@@ -6,6 +6,18 @@ What landed on `main` and how to verify it. For day-to-day usage see [user-guide
 
 ---
 
+## Unreleased
+
+**What**: `USER()` and `SESSION_USER()` return `user@client-address`. `CURRENT_USER()` stays `user@account-host`. `CONNECTION_ID()` is still this server's id, so it will not equal MySQL's id on another process.
+
+```bash
+cargo test -p rusql-executor session_info_functions_with_session
+```
+
+```sql
+SELECT USER(), CURRENT_USER(), CONNECTION_ID();
+```
+
 ## Latest: test prerelease 0.1.0-rc3 (2026-12-16)
 
 **What**: A developer-preview test tag, not a drop-in. `rusql-server --version` prints `0.1.0-rc3`. `SELECT VERSION()` stays `8.0.33-rusql`. This tag includes the checklist follow-up that previously had no tag: empty `mysql`, `performance_schema`, and `sys` schemas, MySQL 8.0's 15-column `SHOW INDEX`, `RANGE` frames that include order-key peers, and collation 255 so the official client prints `苹果`. Checklist on this tag: 94 match, 4 difference, 0 gap. Report: [fundamental-protocol-suite-2026-12-16-rc3.md](reports/fundamental-protocol-suite-2026-12-16-rc3.md).
