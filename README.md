@@ -40,7 +40,7 @@ A MySQL 8.0-compatible database written in Rust, built with [Harness Engineering
 | M27 info_schema++ | Done | `SCHEMATA`, `STATISTICS` |
 | M28 SHOW INDEX | Done | `SHOW INDEX FROM tbl` |
 | M29 mysql-diff | Done | Docker MySQL differential runner |
-| M30 mysql-test subset | Done | 100-case wire harness (`tests/mysql-test/`) |
+| M30 mysql-test subset | Done | 500-case wire harness (`tests/mysql-test/`) |
 | M31 Durable COMMIT WAL | Done | `COMMIT` → WAL replay survives restart |
 | M32 MVCC | Done | Snapshot isolation |
 | M33 Views | Done | `CREATE VIEW` / `CREATE OR REPLACE VIEW` |
@@ -77,7 +77,7 @@ A MySQL 8.0-compatible database written in Rust, built with [Harness Engineering
 | M197 FULLTEXT | Done | `CREATE FULLTEXT INDEX` and `MATCH … AGAINST ('+word' IN BOOLEAN MODE)`; no index is errno 1191; not InnoDB ranking (#350) |
 | M198 Crash recovery | Done | Committed rows survive a kill; torn WAL tail is discarded; not `.ibd` or doublewrite; `@@innodb_file_per_table` is errno 1193 (#351) |
 | M55 Multi-user auth | Done | `CREATE USER` / `DROP USER`, `mysql_native_password` |
-| M60 mysql-test 100+ | Done | 100-case wire harness + CI pass floor |
+| M60 mysql-test 100+ | Done | 500-case wire harness + CI pass floor |
 | M51 CHANGE_USER | Done | `COM_CHANGE_USER`, `COM_RESET_CONNECTION` |
 | M52 Field list / stmt reset | Done | `COM_FIELD_LIST`, `COM_STMT_RESET`, long data |
 | M53 PROCESSLIST | Done | `SHOW PROCESSLIST`, `COM_PROCESS_INFO` |

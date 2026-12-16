@@ -14,8 +14,8 @@ async fn run_mysql_test_subset() {
     let file: SuiteFile = serde_json::from_str(&text).expect("parse mysql-test manifest");
     let total = file.suites.len();
     assert!(
-        total >= 100,
-        "mysql-test subset requires 100+ cases, got {total}"
+        total >= 500,
+        "mysql-test subset requires 500+ cases, got {total}"
     );
     let mut passed = 0usize;
     for suite in &file.suites {

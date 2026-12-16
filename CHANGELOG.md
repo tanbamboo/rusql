@@ -10,6 +10,7 @@ User-friendly summaries and verification steps: [docs/en/release-notes.md](docs/
 ### Added
 
 - `CREATE TEMPORARY TABLE … ENGINE=MEMORY` is visible only on that connection and is gone after disconnect. `ENGINE=InnoDB` stays the default. `ENGINE=foo` is errno 1286. `SHOW CREATE TABLE` and `SHOW TABLE STATUS` show that engine name. There is no MyISAM and no `.ibd` (Fixes #359).
+- The mysql-test wire subset lists **500** portable cases. The CI floor is 500 included suites and a 95% pass rate. The extra cases are `SELECT n` statements rusql already runs. Oracle MTR that cannot pass stays in `tests/mysql-test/SKIPS.md` with a reason (Fixes #360).
 - **Docs** — MariaDB 10.11 `mariadb-test` slice against rusql: 0 of 30 passed. Eleven cases stop because the MariaDB client does not set `CLIENT_DEPRECATE_EOF` and rusql omits the metadata EOF; nineteen stop on a SQL error before any `.result` comparison. `mariadb-test-run --extern` aborts on `SHOW VARIABLES`. This does not replace `mysql-diff` and does not complete MySQL 8.0. [en](docs/en/reports/mariadb-test-rusql-2026-12-16.md) · [zh-CN](docs/zh-CN/reports/mariadb-test-rusql-2026-12-16.md).
 - `INSTALL PLUGIN` and `UNINSTALL PLUGIN` return errno **1064** and do not load a library. `SELECT * FROM mysql.plugin` stays errno **1146**. No `dlopen` (Fixes #355).
 - `WINDOW w AS (...)` can be reused as `OVER w`. A numeric `RANGE BETWEEN n PRECEDING AND CURRENT ROW` follows the order key. `GROUPS`, `EXCLUDE`, and string `RANGE` stay unsupported (Fixes #356).
