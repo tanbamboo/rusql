@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Last updated | 2026-12-16 |
-| Branch | `cursor/v0.1.0-rc4-d1c1` |
-| Next step | Tag `v0.1.0-rc4` after CI is green. Developer preview, not a drop-in. `rusql-server --version` prints `0.1.0-rc4`. `VERSION()` stays `8.0.33-rusql`. Fundamental suite: 98 match, 0 difference, 0 gap. Reports: [fundamental-protocol-suite-2026-12-16-rc4.md](docs/en/reports/fundamental-protocol-suite-2026-12-16-rc4.md), [v0.1.0-rc4-test-report.md](docs/en/reports/v0.1.0-rc4-test-report.md). Checklist bugs #465–#504 are closed. M202–M208 are on `main`. **#362 (M209) and #363 (M210) stay open.** Ultimate MySQL 8.0 goal is **not** complete. |
+| Branch | `main` |
+| Next step | `v0.1.0-rc4` is tagged and published as a developer preview, not a drop-in. Release: https://github.com/tanbamboo/rusql/releases/tag/v0.1.0-rc4. `rusql-server --version` prints `0.1.0-rc4`. `VERSION()` stays `8.0.33-rusql`. Fundamental suite: 98 match, 0 difference, 0 gap. Reports: [fundamental-protocol-suite-2026-12-16-rc4.md](docs/en/reports/fundamental-protocol-suite-2026-12-16-rc4.md), [v0.1.0-rc4-test-report.md](docs/en/reports/v0.1.0-rc4-test-report.md). Checklist bugs #465–#504 are closed. M202–M208 are on `main`. **#362 (M209) and #363 (M210) stay open.** Do not treat them as the next issue to close. Ultimate MySQL 8.0 goal is **not** complete. |
 
 ## Ultimate goal
 
