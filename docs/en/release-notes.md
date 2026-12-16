@@ -6,6 +6,10 @@ What landed on `main` and how to verify it. For day-to-day usage see [user-guide
 
 ---
 
+## Unreleased
+
+**What**: A MariaDB 10.11 `mariadb-test` slice was run against rusql `0.1.0-rc3`. 0 of 30 cases passed. The MariaDB client leaves `CLIENT_DEPRECATE_EOF` unset, and rusql's text result set has no metadata EOF, so the client stops with error 2000 (or hangs on an empty result). `mariadb-test-run --extern` aborts on `SHOW VARIABLES`. MariaDB records its own `.result` files; `.rdiff` is for MariaDB combinations, and `/*!50700*/` comments are ignored while `/*M!*/` comments run. This does not replace `mysql-diff` and does not complete MySQL 8.0. Report: [mariadb-test-rusql-2026-12-16.md](reports/mariadb-test-rusql-2026-12-16.md).
+
 ## Latest: test prerelease 0.1.0-rc3 (2026-12-16)
 
 **What**: A developer-preview test tag, not a drop-in. `rusql-server --version` prints `0.1.0-rc3`. `SELECT VERSION()` stays `8.0.33-rusql`. This tag includes the checklist follow-up that previously had no tag: empty `mysql`, `performance_schema`, and `sys` schemas, MySQL 8.0's 15-column `SHOW INDEX`, `RANGE` frames that include order-key peers, and collation 255 so the official client prints `苹果`. Checklist on this tag: 94 match, 4 difference, 0 gap. Report: [fundamental-protocol-suite-2026-12-16-rc3.md](reports/fundamental-protocol-suite-2026-12-16-rc3.md).
