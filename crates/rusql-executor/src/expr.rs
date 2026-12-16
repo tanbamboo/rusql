@@ -462,7 +462,11 @@ fn eval_function(
                 .unwrap_or("");
             Ok(db.to_string())
         }
-        "USER" | "CURRENT_USER" | "SESSION_USER" => {
+        "USER" | "SESSION_USER" => {
+            require_no_args(func)?;
+            Ok(session_client_user(session))
+        }
+        "CURRENT_USER" => {
             require_no_args(func)?;
             Ok(session_user_host(session))
         }
@@ -1762,13 +1766,30 @@ fn fill_os_entropy(bytes: &mut [u8; 16]) {
     }
 }
 
+fn account_host(session: &Session) -> &str {
+    if session.host.is_empty() {
+        "%"
+    } else {
+        session.host.as_str()
+    }
+}
+
+/// `CURRENT_USER()`: the account that authenticated (`user@host` pattern).
 fn session_user_host(session: Option<&Session>) -> String {
     match session {
+        Some(s) => format!("{}@{}", s.user, account_host(s)),
+        None => "root@%".into(),
+    }
+}
+
+/// `USER()` / `SESSION_USER()`: the client address when the server recorded one.
+fn session_client_user(session: Option<&Session>) -> String {
+    match session {
         Some(s) => {
-            let host = if s.host.is_empty() {
-                "%"
+            let host = if !s.client_host.is_empty() {
+                s.client_host.as_str()
             } else {
-                s.host.as_str()
+                account_host(s)
             };
             format!("{}@{}", s.user, host)
         }
@@ -2523,6 +2544,20 @@ mod tests {
         assert_eq!(eval_sql_session("SELECT DATABASE()", &session), "app_db");
         assert_eq!(eval_sql_session("SELECT SCHEMA()", &session), "app_db");
         assert_eq!(eval_sql_session("SELECT USER()", &session), "app@localhost");
+        assert_eq!(
+            eval_sql_session("SELECT SESSION_USER()", &session),
+            "app@localhost"
+        );
+        assert_eq!(
+            eval_sql_session("SELECT CURRENT_USER()", &session),
+            "app@localhost"
+        );
+        session.client_host = "127.0.0.1".into();
+        assert_eq!(eval_sql_session("SELECT USER()", &session), "app@127.0.0.1");
+        assert_eq!(
+            eval_sql_session("SELECT SESSION_USER()", &session),
+            "app@127.0.0.1"
+        );
         assert_eq!(
             eval_sql_session("SELECT CURRENT_USER()", &session),
             "app@localhost"

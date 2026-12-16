@@ -131,9 +131,143 @@ pub enum SqlError {
 }
 
 impl SqlError {
-    fn from_parse_err(err: sqlparser::parser::ParserError) -> Self {
-        Self::Parse(rusql_i18n::messages::sql_parse_error(&err.to_string()))
+    pub(crate) fn from_parse_err(sql: &str, err: sqlparser::parser::ParserError) -> Self {
+        let (near, line) = syntax_near(sql, &err.to_string());
+        Self::Parse(rusql_i18n::messages::sql_syntax_error(&near, line))
     }
+}
+
+fn parse_dialect(sql: &str) -> Result<Vec<Statement>, SqlError> {
+    Parser::parse_sql(&MySqlDialect {}, sql).map_err(|err| SqlError::from_parse_err(sql, err))
+}
+
+/// MySQL's `near` clause is the statement text at the parser's line and column.
+fn syntax_near(sql: &str, err: &str) -> (String, u32) {
+    let (line, col) = parser_line_column(err).unwrap_or((1, 1));
+    let mut current = 1u32;
+    let mut line_start = 0usize;
+    for (idx, ch) in sql.char_indices() {
+        if current == line {
+            line_start = idx;
+            break;
+        }
+        if ch == '\n' {
+            current += 1;
+            line_start = idx + ch.len_utf8();
+        }
+    }
+    let rest = sql.get(line_start..).unwrap_or(sql);
+    let col_idx = col.saturating_sub(1) as usize;
+    let start = rest
+        .char_indices()
+        .nth(col_idx)
+        .map(|(idx, _)| idx)
+        .unwrap_or(0);
+    let snippet: String = rest[start..].chars().take(80).collect();
+    let snippet = quote_near(&snippet);
+    if snippet.is_empty() {
+        (quote_near(sql), line.max(1))
+    } else {
+        (snippet, line.max(1))
+    }
+}
+
+/// Password literals must not appear in a client error (`'<redacted>'`).
+fn quote_near(sql: &str) -> String {
+    redact_identified_by(sql)
+        .trim()
+        .trim_end_matches(';')
+        .trim()
+        .replace('\'', "''")
+}
+
+fn redact_identified_by(sql: &str) -> String {
+    let lower = sql.to_ascii_lowercase();
+    let mut out = String::with_capacity(sql.len());
+    let mut i = 0;
+    while i < sql.len() {
+        if let Some(end) = identified_by_end(&lower, i) {
+            out.push_str(&sql[i..end]);
+            let rest = &sql[end..];
+            let ws = rest
+                .chars()
+                .take_while(|c| c.is_whitespace())
+                .map(char::len_utf8)
+                .sum::<usize>();
+            out.push_str(&rest[..ws]);
+            if let Some(lit_len) = quoted_literal_len(&rest[ws..]) {
+                out.push_str("'<redacted>'");
+                i = end + ws + lit_len;
+                continue;
+            }
+            i = end;
+            continue;
+        }
+        let ch = sql[i..].chars().next().unwrap_or('\u{FFFD}');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn identified_by_end(lower: &str, i: usize) -> Option<usize> {
+    let bytes = lower.as_bytes();
+    if i > 0 && (bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_') {
+        return None;
+    }
+    const WORD: &str = "identified";
+    if lower.len() < i + WORD.len() || &lower[i..i + WORD.len()] != WORD {
+        return None;
+    }
+    let mut j = i + WORD.len();
+    if j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_') {
+        return None;
+    }
+    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+        j += 1;
+    }
+    const BY: &str = "by";
+    if lower.len() < j + BY.len() || &lower[j..j + BY.len()] != BY {
+        return None;
+    }
+    let end = j + BY.len();
+    if end < bytes.len() && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_') {
+        return None;
+    }
+    Some(end)
+}
+
+fn quoted_literal_len(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let quote = *bytes.first()?;
+    if quote != b'\'' && quote != b'"' {
+        return None;
+    }
+    let mut i = 1;
+    while i < bytes.len() {
+        if bytes[i] == quote {
+            if bytes.get(i + 1) == Some(&quote) {
+                i += 2;
+                continue;
+            }
+            return Some(i + 1);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn parser_line_column(err: &str) -> Option<(u32, u32)> {
+    let line = number_after(err, "Line: ")?;
+    let column = number_after(err, "Column: ")?;
+    Some((line, column))
+}
+
+fn number_after(text: &str, tag: &str) -> Option<u32> {
+    let pos = text.rfind(tag)?;
+    let rest = &text[pos + tag.len()..];
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    digits.parse().ok()
 }
 
 /// Parse a SQL string into AST statements (MySQL dialect).
@@ -143,64 +277,64 @@ pub fn parse(sql: &str) -> Result<Vec<Statement>, SqlError> {
         return Err(err);
     }
     if let Some(rewritten) = rewrite_show_grants(sql) {
-        return Parser::parse_sql(&MySqlDialect {}, &rewritten).map_err(SqlError::from_parse_err);
+        return parse_dialect(&rewritten);
     }
     if let Some(rewritten) = rewrite_show_create_user(sql) {
-        return Parser::parse_sql(&MySqlDialect {}, &rewritten).map_err(SqlError::from_parse_err);
+        return parse_dialect(&rewritten);
     }
     if let Some(rewritten) = rewrite_show_processlist(sql) {
-        return Parser::parse_sql(&MySqlDialect {}, &rewritten).map_err(SqlError::from_parse_err);
+        return parse_dialect(&rewritten);
     }
     if let Some(rewritten) = rewrite_show_table_status(sql) {
-        return Parser::parse_sql(&MySqlDialect {}, &rewritten).map_err(SqlError::from_parse_err);
+        return parse_dialect(&rewritten);
     }
     if let Some(rewritten) = rewrite_show_triggers(sql) {
-        return Parser::parse_sql(&MySqlDialect {}, &rewritten).map_err(SqlError::from_parse_err);
+        return parse_dialect(&rewritten);
     }
     if let Some(rewritten) = rewrite_show_procedure_status(sql) {
-        return Parser::parse_sql(&MySqlDialect {}, &rewritten).map_err(SqlError::from_parse_err);
+        return parse_dialect(&rewritten);
     }
     if let Some(rewritten) = rewrite_show_function_status(sql) {
-        return Parser::parse_sql(&MySqlDialect {}, &rewritten).map_err(SqlError::from_parse_err);
+        return parse_dialect(&rewritten);
     }
     if let Some(rewritten) = rewrite_show_events(sql) {
-        return Parser::parse_sql(&MySqlDialect {}, &rewritten).map_err(SqlError::from_parse_err);
+        return parse_dialect(&rewritten);
     }
     if let Some(rewritten) = rewrite_show_engines(sql) {
-        return Parser::parse_sql(&MySqlDialect {}, &rewritten).map_err(SqlError::from_parse_err);
+        return parse_dialect(&rewritten);
     }
     if let Some(rewritten) = rewrite_show_engine_status(sql) {
-        return Parser::parse_sql(&MySqlDialect {}, &rewritten).map_err(SqlError::from_parse_err);
+        return parse_dialect(&rewritten);
     }
     if let Some(rewritten) = rewrite_show_binary_logs(sql) {
-        return Parser::parse_sql(&MySqlDialect {}, &rewritten).map_err(SqlError::from_parse_err);
+        return parse_dialect(&rewritten);
     }
     if let Some(rewritten) = rewrite_show_master_status(sql) {
-        return Parser::parse_sql(&MySqlDialect {}, &rewritten).map_err(SqlError::from_parse_err);
+        return parse_dialect(&rewritten);
     }
     if let Some(rewritten) = rewrite_show_binlog_events(sql) {
-        return Parser::parse_sql(&MySqlDialect {}, &rewritten).map_err(SqlError::from_parse_err);
+        return parse_dialect(&rewritten);
     }
     if let Some(rewritten) = rewrite_show_character_set(sql) {
-        return Parser::parse_sql(&MySqlDialect {}, &rewritten).map_err(SqlError::from_parse_err);
+        return parse_dialect(&rewritten);
     }
     if let Some(rewritten) = rewrite_show_warnings(sql) {
-        return Parser::parse_sql(&MySqlDialect {}, &rewritten).map_err(SqlError::from_parse_err);
+        return parse_dialect(&rewritten);
     }
     if let Some(rewritten) = rewrite_show_create_database(sql) {
-        return Parser::parse_sql(&MySqlDialect {}, &rewritten).map_err(SqlError::from_parse_err);
+        return parse_dialect(&rewritten);
     }
     if let Some(rewritten) = rewrite_show_create_trigger(sql) {
-        return Parser::parse_sql(&MySqlDialect {}, &rewritten).map_err(SqlError::from_parse_err);
+        return parse_dialect(&rewritten);
     }
     if let Some(rewritten) = rewrite_show_create_procedure(sql) {
-        return Parser::parse_sql(&MySqlDialect {}, &rewritten).map_err(SqlError::from_parse_err);
+        return parse_dialect(&rewritten);
     }
     if let Some(rewritten) = rewrite_show_create_function(sql) {
-        return Parser::parse_sql(&MySqlDialect {}, &rewritten).map_err(SqlError::from_parse_err);
+        return parse_dialect(&rewritten);
     }
     if let Some(rewritten) = rewrite_show_create_event(sql) {
-        return Parser::parse_sql(&MySqlDialect {}, &rewritten).map_err(SqlError::from_parse_err);
+        return parse_dialect(&rewritten);
     }
     let normalized = rewrite_mysql_account_literals(sql);
     let normalized = rewrite_grant_objects(&normalized);
@@ -223,7 +357,7 @@ pub fn parse(sql: &str) -> Result<Vec<Statement>, SqlError> {
     let sql = alter_index::rewrite_alter_index_ddl(&sql);
     let sql = rename_table_multi::rewrite_rename_table_multi(&sql)?;
     let sql = spatial_srid::rewrite_spatial_column_srid(&sql);
-    Parser::parse_sql(&MySqlDialect {}, &sql).map_err(SqlError::from_parse_err)
+    parse_dialect(&sql)
 }
 
 /// Parse SQL for a connected session (`SHOW GRANTS` / `SHOW CREATE USER` without a name).
@@ -232,10 +366,10 @@ pub fn parse_for_session(sql: &str, user: &str, host: &str) -> Result<Vec<Statem
         return Err(err);
     }
     if let Some(rewritten) = rewrite_show_grants_current(sql, user, host) {
-        return Parser::parse_sql(&MySqlDialect {}, &rewritten).map_err(SqlError::from_parse_err);
+        return parse_dialect(&rewritten);
     }
     if let Some(rewritten) = rewrite_show_create_user_current(sql, user, host) {
-        return Parser::parse_sql(&MySqlDialect {}, &rewritten).map_err(SqlError::from_parse_err);
+        return parse_dialect(&rewritten);
     }
     parse(sql)
 }
@@ -326,6 +460,24 @@ mod tests {
     fn parse_select() {
         let stmts = parse("SELECT 1").unwrap();
         assert_eq!(stmts.len(), 1);
+    }
+
+    #[test]
+    fn not_sql_uses_mysql_syntax_text() {
+        let err = parse("NOT SQL AT ALL").unwrap_err().to_string();
+        assert_eq!(
+            err,
+            "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'NOT SQL AT ALL' at line 1"
+        );
+    }
+
+    #[test]
+    fn syntax_error_redacts_identified_by() {
+        let err = parse("CREATE USER 'b'@'%' IDENTIFIED BY 'unit-error-secret' BOGUS")
+            .unwrap_err()
+            .to_string();
+        assert!(!err.contains("unit-error-secret"), "{err}");
+        assert!(err.contains("<redacted>"), "{err}");
     }
 
     #[test]

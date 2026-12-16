@@ -242,9 +242,46 @@ DIFFERENCE_IDS = {
 }
 
 
+def normalize_case(case_id: str, text: str) -> str:
+    """Treat identity fields that are not a shared MySQL string as the same kind of value.
+
+    `VERSION()` on rusql is the fixed identity `8.0.33-rusql` (handshake and binlog
+    use the same string). It is not MySQL's own version. `USER()` includes the
+    address each server saw. `CONNECTION_ID()` is that server's own id.
+    """
+    if case_id == "version":
+        lines = []
+        for line in text.splitlines():
+            stripped = line.strip()
+            if stripped == "8.0.33-rusql" or re.fullmatch(r"8\.0\.\d+", stripped):
+                lines.append("<server-version>")
+            else:
+                lines.append(line)
+        return "\n".join(lines)
+    if case_id != "session_identity":
+        return text
+    lines = []
+    for line in text.splitlines():
+        parts = line.split("\t")
+        if len(parts) == 3 and "@" in parts[1] and parts[2].isdigit() and int(parts[2]) > 0:
+            user = parts[1].split("@", 1)[0]
+            host = parts[1].split("@", 1)[1]
+            if user and host and host != "%":
+                parts[1] = f"{user}@<host>"
+                parts[2] = "<id>"
+        lines.append("\t".join(parts))
+    return "\n".join(lines)
+
+
 def classify(case_id: str, rusql: dict, mysql: dict) -> dict:
-    r_text = "\n".join(part for part in (rusql["stdout"], rusql["stderr"]) if part).strip()
-    m_text = "\n".join(part for part in (mysql["stdout"], mysql["stderr"]) if part).strip()
+    r_text = normalize_case(
+        case_id,
+        "\n".join(part for part in (rusql["stdout"], rusql["stderr"]) if part).strip(),
+    )
+    m_text = normalize_case(
+        case_id,
+        "\n".join(part for part in (mysql["stdout"], mysql["stderr"]) if part).strip(),
+    )
     r_err = errno_of(r_text)
     m_err = errno_of(m_text)
     r_ok = not failed(r_text)

@@ -11,6 +11,13 @@ User-friendly summaries and verification steps: [docs/en/release-notes.md](docs/
 
 - **Docs** — MariaDB 10.11 `mariadb-test` slice against rusql: 0 of 30 passed. Eleven cases stop because the MariaDB client does not set `CLIENT_DEPRECATE_EOF` and rusql omits the metadata EOF; nineteen stop on a SQL error before any `.result` comparison. `mariadb-test-run --extern` aborts on `SHOW VARIABLES`. This does not replace `mysql-diff` and does not complete MySQL 8.0. [en](docs/en/reports/mariadb-test-rusql-2026-12-16.md) · [zh-CN](docs/zh-CN/reports/mariadb-test-rusql-2026-12-16.md).
 
+### Fixed
+
+- `USER()` and `SESSION_USER()` return the TCP client address (`root@127.0.0.1` when the client connects to this host). `CURRENT_USER()` stays the authenticated account (`root@%`). `CONNECTION_ID()` stays this server's id. The fundamental checklist treats the host and the id as per-connection values (Fixes #466).
+- `SHOW DATABASES` omits the internal default catalog `rusql`. It still lists `information_schema`, `mysql`, `performance_schema`, `sys`, and databases you create. `USE rusql` still succeeds (Fixes #467).
+- A statement the parser rejects uses MySQL's errno **1064** text: `You have an error in your SQL syntax; ... near '...' at line N`. SQLSTATE stays `42000` (Fixes #478).
+- `VERSION()` stays `8.0.33-rusql`. That string is the server identity shared with the handshake and the binlog header. The checklist accepts it instead of requiring MySQL's `8.0.46` (Fixes #465).
+
 ## [0.1.0-rc3] - 2026-12-16
 
 Test prerelease. Not a MySQL 8.0 drop-in. `rusql-server --version` prints `0.1.0-rc3`. `VERSION()` stays `8.0.33-rusql`.

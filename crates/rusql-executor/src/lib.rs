@@ -629,6 +629,9 @@ fn execute_one<E: StorageEngine>(
         }
         Statement::ShowDatabases { .. } => {
             let mut names = engine.list_databases();
+            // `rusql` is the internal default catalog. MySQL 8.0 has no such schema.
+            // `USE rusql` still works; it is only hidden from this list.
+            names.retain(|name| name != "rusql");
             for name in ["information_schema", "mysql", "performance_schema", "sys"] {
                 if !names.iter().any(|existing| existing == name) {
                     names.push(name.into());
@@ -6005,7 +6008,11 @@ mod tests {
                 match &results[0] {
                     QueryResult::Rows { rows, .. } => {
                         assert!(rows.iter().any(|r| r[0] == "app_db"));
-                        assert!(rows.iter().any(|r| r[0] == "rusql"));
+                        assert!(rows.iter().any(|r| r[0] == "information_schema"));
+                        assert!(rows.iter().any(|r| r[0] == "mysql"));
+                        assert!(rows.iter().any(|r| r[0] == "performance_schema"));
+                        assert!(rows.iter().any(|r| r[0] == "sys"));
+                        assert!(rows.iter().all(|r| r[0] != "rusql"));
                     }
                     _ => panic!("expected rows"),
                 }

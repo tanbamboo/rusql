@@ -540,8 +540,12 @@ impl Catalog {
 pub struct Session {
     pub id: u64,
     pub user: String,
-    /// Client host pattern (`%` when unknown).
+    /// Account host that authenticated this session (`%` when unknown).
+    /// `CURRENT_USER()` uses this value.
     pub host: String,
+    /// TCP peer address for this connection. Empty in in-process tests.
+    /// `USER()` and `SESSION_USER()` use this when it is set.
+    pub client_host: String,
     /// Current default database (`USE db`).
     pub database: String,
     /// False until the client selects a database (`USE`, `COM_INIT_DB`, or the handshake).
@@ -585,6 +589,7 @@ impl Session {
             id,
             user: user.into(),
             host: "%".into(),
+            client_host: String::new(),
             database: DEFAULT_SCHEMA.into(),
             database_selected: true,
             catalog: Catalog::new(),

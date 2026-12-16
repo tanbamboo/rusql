@@ -180,7 +180,7 @@
           "expect": {
             "type": "rows",
             "columns": ["Database"],
-            "rows": [["information_schema"], ["mysql"], ["performance_schema"], ["rusql"], ["sys"]]
+            "rows": [["information_schema"], ["mysql"], ["performance_schema"], ["sys"]]
           }
         },
         {

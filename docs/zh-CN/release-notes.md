@@ -8,6 +8,16 @@
 
 ## 未发布
 
+**内容**：`USER()` 和 `SESSION_USER()` 返回 `user@客户端地址`。`CURRENT_USER()` 仍是 `user@账号主机`。`CONNECTION_ID()` 仍是本服务器的连接号，所以不会等于另一进程里 MySQL 的连接号。`SHOW DATABASES` 不再列出内部目录 `rusql`。`USE rusql` 仍然成功。解析失败使用 MySQL 的 errno 1064 措辞（`near '...' at line N` 的中文对应句）。SQLSTATE 仍是 `42000`。`VERSION()` 有意保持 `8.0.33-rusql`：握手和 binlog 头使用同一个标识，清单按这个标识判定，而不是要求变成 MySQL 的 `8.0.46`。
+
+```bash
+cargo test -p rusql-executor session_info_functions_with_session
+```
+
+```sql
+SELECT USER(), CURRENT_USER(), CONNECTION_ID();
+```
+
 **内容**：对 rusql `0.1.0-rc3` 跑了 MariaDB 10.11 的 `mariadb-test` 切片。30 条里 0 条通过。MariaDB 客户端不置 `CLIENT_DEPRECATE_EOF`，rusql 的文本结果集没有元数据 EOF，客户端以错误 2000 停止（空结果则会挂起）。`mariadb-test-run --extern` 在 `SHOW VARIABLES` 上中止。MariaDB 记录的是自己的 `.result`；`.rdiff` 用于 MariaDB 的 combination，`/*!50700*/` 注释被忽略，`/*M!*/` 注释会执行。这不取代 `mysql-diff`，也不表示 MySQL 8.0 已经完成。报告：[mariadb-test-rusql-2026-12-16.md](reports/mariadb-test-rusql-2026-12-16.md)。
 
 ## 最新：测试预发布 0.1.0-rc3（2026-12-16）

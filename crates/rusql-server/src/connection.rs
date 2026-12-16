@@ -459,6 +459,7 @@ where
         .unwrap_or_else(|| rusql_executor::LOG_ERROR_STDERR.to_string());
     let mut session = Session::new(hs.connection_id as u64, hs.username.clone());
     session.host = hs.account_host.clone();
+    session.client_host = client_host.to_string();
     if let Some(db) = hs.database.clone() {
         session.database = db;
         session.database_selected = true;

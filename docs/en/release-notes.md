@@ -8,6 +8,16 @@ What landed on `main` and how to verify it. For day-to-day usage see [user-guide
 
 ## Unreleased
 
+**What**: `USER()` and `SESSION_USER()` return `user@client-address`. `CURRENT_USER()` stays `user@account-host`. `CONNECTION_ID()` is still this server's id, so it will not equal MySQL's id on another process. `SHOW DATABASES` omits the internal catalog `rusql`. `USE rusql` still succeeds. A parse failure uses MySQL's errno 1064 wording (`near '...' at line N`). SQLSTATE stays `42000`. `VERSION()` stays `8.0.33-rusql` on purpose: the handshake and the binlog header use that same identity, and the checklist accepts it.
+
+```bash
+cargo test -p rusql-executor session_info_functions_with_session
+```
+
+```sql
+SELECT USER(), CURRENT_USER(), CONNECTION_ID();
+```
+
 **What**: A MariaDB 10.11 `mariadb-test` slice was run against rusql `0.1.0-rc3`. 0 of 30 cases passed. The MariaDB client leaves `CLIENT_DEPRECATE_EOF` unset, and rusql's text result set has no metadata EOF, so the client stops with error 2000 (or hangs on an empty result). `mariadb-test-run --extern` aborts on `SHOW VARIABLES`. MariaDB records its own `.result` files; `.rdiff` is for MariaDB combinations, and `/*!50700*/` comments are ignored while `/*M!*/` comments run. This does not replace `mysql-diff` and does not complete MySQL 8.0. Report: [mariadb-test-rusql-2026-12-16.md](reports/mariadb-test-rusql-2026-12-16.md).
 
 ## Latest: test prerelease 0.1.0-rc3 (2026-12-16)
