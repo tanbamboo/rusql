@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Inventory remaining MySQL 8.0 client SQL gaps vs rusql.
- * Always exits 0 (not a CI gate). Optional Docker MySQL 8.0 status/column-name compare.
+ * Compare a fixed SQL probe list with rusql and, when Docker is up, mysql:8.0.
+ * A rusql-only gap whose id is not in the allowfile fails the process (exit 1).
+ * Missing Docker and a missing mysql client is an explicit skip (exit 0).
  *
  * Usage:
  *   node scripts/mysql-gap-probe.mjs
@@ -15,6 +16,14 @@ import net from 'node:net';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const fixturePath = join(root, 'crates/rusql-server/compat/mysql-gap-probe.json');
+const allowPath = join(root, 'crates/rusql-server/compat/mysql-gap-allow.json');
+const RUSQL_ONLY = new Set([
+  'unsupported',
+  'parse_error',
+  'wrong_errno',
+  'shape_mismatch',
+  'error',
+]);
 const MYSQL_PORT = 3309;
 const MYSQL_TIMEOUT_MS = 30_000;
 let rusqlPort = 3307;
@@ -65,9 +74,21 @@ function hasCmd(cmd) {
   return r.status === 0;
 }
 
+function dockerDaemonUp() {
+  return spawnSync('docker', ['info'], { encoding: 'utf8', stdio: 'ignore' }).status === 0;
+}
+
+function loadAllow() {
+  if (!existsSync(allowPath)) return new Set();
+  const data = JSON.parse(readFileSync(allowPath, 'utf8'));
+  const ids = (data.known_gaps ?? []).map((row) => (typeof row === 'string' ? row : row.id));
+  return new Set(ids.filter(Boolean));
+}
+
 function serverBinary() {
   const name = process.platform === 'win32' ? 'rusql-server.exe' : 'rusql-server';
-  return join(root, 'target', 'release', name);
+  const target = process.env.CARGO_TARGET_DIR || join(root, 'target');
+  return join(target, 'release', name);
 }
 
 function buildServer() {
@@ -180,9 +201,12 @@ function mysqlLocalOnDb(port, database, sql) {
 }
 
 function mysqlRusqlDockerOnDb(database, sql) {
-  const args = [
-    'run',
-    '--rm',
+  const args = ['run', '--rm'];
+  // A container's 127.0.0.1 is itself. Host networking reaches rusql on the host.
+  if (process.platform === 'linux') {
+    args.push('--network', 'host');
+  }
+  args.push(
     'mysql:8.0',
     'mysql',
     '-h',
@@ -197,9 +221,10 @@ function mysqlRusqlDockerOnDb(database, sql) {
     '-B',
     '-e',
     sql,
-  ];
+  );
   if (database) {
-    args.splice(12, 0, '-D', database);
+    const flag = args.indexOf('-e');
+    args.splice(flag, 0, '-D', database);
   }
   const r = spawnSync('docker', args, { encoding: 'utf8', timeout: MYSQL_TIMEOUT_MS });
   return mysqlResult(r, sql, r.error?.code === 'ETIMEDOUT');
@@ -285,27 +310,28 @@ function runOnRusql(sql, useDockerClient) {
   return useDockerClient ? mysqlRusqlDockerOnDb(null, sql) : mysqlLocalOnDb(rusqlPort, null, sql);
 }
 
-console.log('mysql-gap-probe: rusql inventory (not a CI gate)');
+console.log('mysql-gap-probe: rusql vs mysql:8.0');
 
 if (!existsSync(fixturePath)) {
   console.log('SKIP: mysql-gap-probe.json missing');
   process.exit(0);
 }
 
-if (!hasCmd('docker') && !hasLocalMysql()) {
-  console.log('SKIP: docker and mysql client unavailable');
+const dockerUp = dockerDaemonUp();
+if (!dockerUp && !hasLocalMysql()) {
+  console.log('SKIP: Docker is not available and the mysql client is not installed');
   process.exit(0);
 }
 
 const useDockerMysqlClient = !hasLocalMysql();
-if (useDockerMysqlClient && !hasCmd('docker')) {
-  console.log('SKIP: mysql client not available and docker not available');
+if (useDockerMysqlClient && !dockerUp) {
+  console.log('SKIP: mysql client is not installed and Docker is not available');
   process.exit(0);
 }
 
 if (!buildServer()) {
-  console.log('SKIP: could not build rusql-server');
-  process.exit(0);
+  console.error('FAIL: could not build rusql-server');
+  process.exit(1);
 }
 
 const data = JSON.parse(readFileSync(fixturePath, 'utf8'));
@@ -319,7 +345,10 @@ try {
   rusqlChild = startRusql(dataDir, rusqlPort);
   await waitForPort(rusqlPort);
 
-  container = dockerMysqlUp();
+  container = dockerUp ? dockerMysqlUp() : null;
+  if (dockerUp && !container) {
+    throw new Error('Docker is available but mysql:8.0 did not start');
+  }
   let mysqlDb = null;
   if (container) {
     mysqlExec(container, 'DROP DATABASE IF EXISTS gap_probe');
@@ -349,6 +378,9 @@ try {
     if (!setupOk) continue;
 
     const rusql = runOnRusql(probe.sql, useDockerMysqlClient);
+    if (/Can't connect|ERROR 2003/i.test(rusql.err)) {
+      throw new Error(`rusql client could not connect: ${rusql.err}`);
+    }
     const mysql = container && mysqlDb ? mysqlExec(container, probe.sql, mysqlDb) : null;
     const klass = classify(rusql, mysql);
     rows.push({
@@ -366,13 +398,22 @@ try {
     console.log(`${mark}: ${probe.id} [${klass}]${rusql.ok ? '' : ` ${rusql.err.split('\n')[0]}`}`);
   }
 
-  const gaps = rows.filter((r) => !['ok', 'both_fail', 'mysql_rejected', 'setup_failed'].includes(r.class));
-  console.log(`\nprobed ${rows.length}; gaps ${gaps.length}`);
+  const gaps = rows.filter((r) => RUSQL_ONLY.has(r.class));
+  const allow = loadAllow();
+  const unexpected = gaps.filter((g) => !allow.has(g.id));
+  console.log(`\nprobed ${rows.length}; rusql-only gaps ${gaps.length}; unexpected ${unexpected.length}`);
   if (gaps.length > 0) {
     console.log(JSON.stringify(gaps.map((g) => ({ id: g.id, class: g.class, err: g.err })), null, 2));
   }
+  if (unexpected.length > 0) {
+    console.error(
+      'FAIL: unexpected rusql-only gaps. Add an id to crates/rusql-server/compat/mysql-gap-allow.json only after the difference is known. Do not delete the probe.'
+    );
+    process.exitCode = 1;
+  }
 } catch (e) {
-  console.log(`SKIP: ${e.message}`);
+  console.error(`FAIL: ${e.message}`);
+  process.exitCode = 1;
 } finally {
   stopProc(rusqlChild);
   rusqlChild = null;
@@ -389,4 +430,4 @@ try {
   dockerStop(container);
 }
 
-process.exit(0);
+process.exit(process.exitCode ?? 0);
