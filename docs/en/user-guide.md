@@ -728,7 +728,7 @@ cargo test -p rusql-server persistence_across_connections
 | VALUES row constructor | Done | M138 `VALUES ROW(...)` top-level or in `FROM`; default columns `column_0`, …; row width mismatch errno 1136; `INSERT VALUES` unchanged |
 | CAST / CONVERT charset | Done | M139 `CONVERT(… USING utf8mb4)` and `CONVERT(…, CHAR CHARACTER SET utf8mb4)`; unknown charset errno 1115; numeric/`CAST AS CHAR` unchanged |
 | DATE_SUB / DATEDIFF / DATE_FORMAT | Done | M140 subtract INTERVAL; date-only day diff; format `%Y`/`%m`/`%d`/`%H`/`%i`/`%s`/`%%` only |
-| Window ROWS BETWEEN | Done | M129 ranking windows honor `UNBOUNDED PRECEDING` / `CURRENT ROW` / `n PRECEDING` / `FOLLOWING`; `RANGE` / named windows still error |
+| Window ROWS BETWEEN | Done | M129 ranking windows honor `UNBOUNDED PRECEDING` / `CURRENT ROW` / `n PRECEDING` / `FOLLOWING`. M203 adds named `WINDOW` and a numeric `RANGE` offset. `GROUPS`, `EXCLUDE`, and string `RANGE` still error |
 | LAG / LEAD / SUM() OVER | Done | M135 offset windows (default 1; first LAG / last LEAD NULL); running `SUM` per partition; not NTH_VALUE / RANGE |
 
 ## Troubleshooting
@@ -1795,7 +1795,7 @@ SELECT id, ROW_NUMBER() OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND CURRENT R
 SELECT id, ROW_NUMBER() OVER (ORDER BY id ROWS BETWEEN CURRENT ROW AND 1 FOLLOWING) AS n FROM t;
 ```
 
-`ROW_NUMBER` / `RANK` / `DENSE_RANK` accept `ROWS BETWEEN` with `UNBOUNDED PRECEDING`, `CURRENT ROW`, `n PRECEDING`, and `n FOLLOWING`. Ranking functions ignore the peer set like MySQL 8.0, so framed ranks match unframed ranks. Illegal start/end pairs are errno 3585. `RANGE` / `GROUPS` frames and named `WINDOW` clauses still error. Aggregate `SUM() OVER` is M135.
+`ROW_NUMBER` / `RANK` / `DENSE_RANK` accept `ROWS BETWEEN` with `UNBOUNDED PRECEDING`, `CURRENT ROW`, `n PRECEDING`, and `n FOLLOWING`. Ranking functions ignore the peer set like MySQL 8.0, so framed ranks match unframed ranks. Illegal start/end pairs are errno 3585. Aggregate `SUM() OVER` is M135. Named `WINDOW w AS (...)` can be reused as `OVER w` (M203). A numeric `RANGE BETWEEN n PRECEDING AND CURRENT ROW` follows the order key. `GROUPS`, `EXCLUDE`, and `RANGE` on strings still error.
 
 ```bash
 cargo test -p rusql-sql window_frame
@@ -1811,7 +1811,7 @@ SELECT id, LEAD(n) OVER (ORDER BY id) AS nxt FROM t;
 SELECT g, id, SUM(n) OVER (PARTITION BY g ORDER BY id) AS s FROM t;
 ```
 
-`LAG(col)` / `LAG(col, 1)` and `LEAD(col)` look one row back/forward in the ordered partition (offset defaults to 1). The first `LAG` and last `LEAD` are SQL NULL; an optional third argument is the out-of-range default. `SUM(n) OVER (PARTITION BY g ORDER BY id)` is a running sum per partition without requiring a `ROWS` clause. With `ORDER BY` and no frame the default is `UNBOUNDED PRECEDING` … `CURRENT ROW`; without `ORDER BY` the sum is the whole partition. M129 `ROWS BETWEEN` frames apply to `SUM`. Wrong arity is errno 1582. Ranking windows are unchanged. Not `NTH_VALUE` / `CUME_DIST` / `RANGE` / named windows.
+`LAG(col)` / `LAG(col, 1)` and `LEAD(col)` look one row back/forward in the ordered partition (offset defaults to 1). The first `LAG` and last `LEAD` are SQL NULL; an optional third argument is the out-of-range default. `SUM(n) OVER (PARTITION BY g ORDER BY id)` is a running sum per partition without requiring a `ROWS` clause. With `ORDER BY` and no frame the default is `UNBOUNDED PRECEDING` … `CURRENT ROW`; without `ORDER BY` the sum is the whole partition. M129 `ROWS BETWEEN` frames apply to `SUM`. Wrong arity is errno 1582. Ranking windows are unchanged. Not `NTH_VALUE` / `CUME_DIST`. `GROUPS` and string `RANGE` stay unsupported.
 
 ```bash
 cargo test -p rusql-executor lag_lead

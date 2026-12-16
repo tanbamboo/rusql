@@ -5531,17 +5531,19 @@ mod tests {
             "GROUPS must stay unsupported, got {groups_msg}"
         );
 
-        let named_plans = plan(
-            &session,
-            parse("SELECT ROW_NUMBER() OVER w FROM t WINDOW w AS (ORDER BY id)").unwrap(),
+        let named_rows = window_frame_rows(
+            &mut session,
+            &mut exec,
+            "SELECT id, ROW_NUMBER() OVER w AS n FROM t WINDOW w AS (ORDER BY id) ORDER BY id",
         );
-        let named_err = exec.execute(&mut session, &named_plans, None).unwrap_err();
-        let named_msg = named_err.to_string();
-        assert!(
-            named_msg.to_ascii_lowercase().contains("named")
-                || named_msg.to_ascii_lowercase().contains("window")
-                || named_msg.contains("命名"),
-            "named windows must stay unsupported, got {named_msg}"
+        assert_eq!(
+            named_rows,
+            vec![
+                vec!["1".to_string(), "1".to_string()],
+                vec!["2".to_string(), "2".to_string()],
+                vec!["3".to_string(), "3".to_string()],
+                vec!["4".to_string(), "4".to_string()],
+            ]
         );
     }
 

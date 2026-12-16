@@ -908,4 +908,31 @@ mod sum_over_tests {
             vec!["1".to_string(), "2".to_string(), "3".to_string()]
         );
     }
+
+    #[test]
+    fn named_window_reused_in_select_list() {
+        let expected = vec!["10".to_string(), "30".to_string(), "5".to_string()];
+        assert_eq!(
+            window_col("SELECT SUM(n) OVER w FROM t WINDOW w AS (PARTITION BY g ORDER BY id)")
+                .unwrap(),
+            expected
+        );
+        assert_eq!(
+            window_col("SELECT SUM(n) OVER (w) FROM t WINDOW w AS (PARTITION BY g ORDER BY id)")
+                .unwrap(),
+            expected
+        );
+    }
+
+    #[test]
+    fn window_range_numeric_offset() {
+        // n is 10, 20, 5. A numeric RANGE offset follows the order key, not the row count.
+        assert_eq!(
+            window_col(
+                "SELECT SUM(n) OVER (ORDER BY n RANGE BETWEEN 5 PRECEDING AND CURRENT ROW) FROM t"
+            )
+            .unwrap(),
+            vec!["15".to_string(), "20".to_string(), "5".to_string()]
+        );
+    }
 }
