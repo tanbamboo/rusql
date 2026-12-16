@@ -1,9 +1,9 @@
 {
   "meta": {
-    "when": "2026-12-16 09:05",
-    "sha": "2fa204c",
+    "when": "2026-12-16 12:47",
+    "sha": "19db29a",
     "client": "mysql  Ver 8.0.46-0ubuntu0.24.04.6 for Linux on x86_64 ((Ubuntu))",
-    "rusql_version": "rusql-server 0.1.0-rc3",
+    "rusql_version": "rusql-server 0.1.0-rc4",
     "mysql_version": "8.0.46"
   },
   "cases": [
@@ -24,9 +24,9 @@
         "alive": true
       },
       "verdict": {
-        "result": "difference",
+        "result": "match",
         "gap": "none",
-        "difference": "Both answered and the response text is not the same.",
+        "difference": "none",
         "rusql_errno": null,
         "mysql_errno": null
       }
@@ -38,7 +38,7 @@
       "zh": "\u5f53\u524d\u5e93\u3001\u7528\u6237\u548c\u8fde\u63a5\u53f7",
       "sql": "SELECT DATABASE(), USER(), CONNECTION_ID()",
       "rusql": {
-        "stdout": "DATABASE()\tUSER()\tCONNECTION_ID()\nNULL\troot@%\t4",
+        "stdout": "DATABASE()\tUSER()\tCONNECTION_ID()\nNULL\troot@127.0.0.1\t3",
         "stderr": "",
         "alive": true
       },
@@ -48,9 +48,9 @@
         "alive": true
       },
       "verdict": {
-        "result": "difference",
+        "result": "match",
         "gap": "none",
-        "difference": "Both answered and the response text is not the same.",
+        "difference": "none",
         "rusql_errno": null,
         "mysql_errno": null
       }
@@ -158,7 +158,7 @@
       "zh": "\u5217\u51fa\u6570\u636e\u5e93",
       "sql": "SHOW DATABASES",
       "rusql": {
-        "stdout": "Database\ninformation_schema\nmysql\nperformance_schema\nrusql\nshop\nsys",
+        "stdout": "Database\ninformation_schema\nmysql\nperformance_schema\nshop\nsys",
         "stderr": "",
         "alive": true
       },
@@ -168,9 +168,9 @@
         "alive": true
       },
       "verdict": {
-        "result": "difference",
+        "result": "match",
         "gap": "none",
-        "difference": "Both answered and the response text is not the same.",
+        "difference": "none",
         "rusql_errno": null,
         "mysql_errno": null
       }
@@ -807,7 +807,7 @@
       "sql": "NOT SQL AT ALL",
       "rusql": {
         "stdout": "",
-        "stderr": "ERROR 1064 (42000) at line 34: SQL parse error: sql parser error: Expected: an SQL statement, found: NOT at Line: 1, Column: 1",
+        "stderr": "ERROR 1064 (42000) at line 34: You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'NOT SQL AT ALL' at line 1",
         "alive": true
       },
       "mysql": {
@@ -816,9 +816,9 @@
         "alive": true
       },
       "verdict": {
-        "result": "difference",
+        "result": "match",
         "gap": "none",
-        "difference": "Both rejected the statement with the same errno and different text.",
+        "difference": "none",
         "rusql_errno": "1064",
         "mysql_errno": "1064"
       }
@@ -1238,12 +1238,12 @@
       "zh": "NOW()",
       "sql": "SELECT NOW()",
       "rusql": {
-        "stdout": "NOW()\n2026-12-16 01:06:20",
+        "stdout": "NOW()\n2026-12-16 04:48:17",
         "stderr": "",
         "alive": true
       },
       "mysql": {
-        "stdout": "NOW()\n2026-12-16 01:06:20",
+        "stdout": "NOW()\n2026-12-16 04:48:17",
         "stderr": "",
         "alive": true
       },
