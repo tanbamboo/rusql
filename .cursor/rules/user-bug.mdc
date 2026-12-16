@@ -1,0 +1,15 @@
+---
+description: Record a user bug, write a structured bugfix proposal, then fix it on its own pull request
+alwaysApply: true
+---
+
+# User-reported bugs
+
+When a person reports a bug, apply [feedback-language.mdc](feedback-language.mdc) first, then follow [docs/en/workflows/user-feedback.md](../../docs/en/workflows/user-feedback.md).
+
+1. Append the raw report to `docs/user_feedback/bugs.md`. The heading is an Asia/Shanghai timestamp, `YYYY-MM-DDTHH:MM:SS+08:00`.
+2. Analyze the report and append a structured bugfix proposal to `docs/sbfp_logs.md`. The id is `SBFP-YYYYMMDD-NNN`.
+3. Implement that proposal on an independent branch. The raw entry and the proposal are on the branch before the code change.
+4. Open a pull request into `main` and merge it after the required CI checks pass.
+
+Use the English text for analysis and the fix when the report was translated. [clean-main.mdc](clean-main.mdc) still applies.

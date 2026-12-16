@@ -14,6 +14,12 @@ Format:
 
 ---
 
+## 2026-12-16 — user feedback lost, work committed on main
+
+**Failure pattern**: A feature or bugfix could be committed on `main`. A user report had no raw record, no structured proposal, and no stored English translation when the report was not in English.
+**Fix**: Always-apply rules. Features and bugfixes use an independent branch and merge into `main` through a pull request. Bugs are appended to `docs/user_feedback/bugs.md` and `docs/sbfp_logs.md`. Features are appended to `docs/user_feedback/feats.md` and `docs/sip_logs.md`, then the product specification and related ADRs are updated. Non-English feedback stores the original and the English translation; later steps use the English text. `node scripts/harness-validate.mjs` requires those files.
+**Files**: `.cursor/rules/clean-main.mdc`, `.cursor/rules/feedback-language.mdc`, `.cursor/rules/user-bug.mdc`, `.cursor/rules/user-feat.mdc`, `docs/en/workflows/user-feedback.md`, `docs/zh-CN/workflows/user-feedback.md`, `docs/user_feedback/`, `docs/sbfp_logs.md`, `docs/sip_logs.md`, `AGENTS.md`
+
 ## 2026-12-15 — commit before the local rust job is green
 
 **Failure pattern**: `ec37852` was pushed after crate-filtered tests. GitHub `cargo test` then failed `info_schema_schemata_and_statistics` because `SCHEMATA` lists `mysql` before `rusql`.

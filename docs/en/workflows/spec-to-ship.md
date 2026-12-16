@@ -56,3 +56,7 @@ node scripts/harness-validate.mjs
 2. Pick highest `priority:P0`
 3. Execute spec-to-ship
 4. Remove `agent-ready`, add `needs-review`
+
+## User-reported bugs and features
+
+Before Phase 1, follow [user-feedback.md](user-feedback.md). Record the raw report, write the SBFP or SIP, and for a feature update the product specification and related ADRs. When the report was not in English, the English translation is the input to those steps. Implement on an independent branch and merge the pull request into `main`. Do not commit that work directly on `main`.

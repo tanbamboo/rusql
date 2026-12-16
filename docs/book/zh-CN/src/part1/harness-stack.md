@@ -32,7 +32,7 @@
 
 ## Agent 规则
 
-`.cursor/rules/issue-loop.mdc`：轮询 Issue、功能与文档同船、禁止反复问「是否继续」。
+`.cursor/rules/issue-loop.mdc`：轮询 Issue、功能与文档同船、禁止反复问「是否继续」。`.cursor/rules/clean-main.mdc` 要求功能和缺陷修复走独立拉取请求再进入 `main`。用户缺陷和功能请求遵循 [user-feedback.md](../../../../zh-CN/workflows/user-feedback.md)：原始记录、SBFP 或 SIP，功能还要更新产品规格和相关 ADR。非英文反馈同时保留原文和英文译文。
 
 ## 设计选择
 

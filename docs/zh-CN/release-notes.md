@@ -16,6 +16,12 @@
 ./rusql-server --port 3307 --data-dir ./rusql-data
 ```
 
+**另外**：功能或缺陷修复只通过各自的拉取请求进入 `main`。用户缺陷记在 `docs/user_feedback/bugs.md`，结构化提案在 `docs/sbfp_logs.md`。功能请求记在 `docs/user_feedback/feats.md` 和 `docs/sip_logs.md`；写代码之前先更新产品规格和相关 ADR。非英文反馈同时保存原文和英文译文。工作流：[user-feedback.md](workflows/user-feedback.md)。
+
+```bash
+node scripts/harness-validate.mjs
+```
+
 ## 最新：测试预发布 0.1.0-rc4（2026-12-16）
 
 **内容**：开发者预览测试标签，不是即插即用。`rusql-server --version` 打印 `0.1.0-rc4`。`SELECT VERSION()` 仍是 `8.0.33-rusql`。rc3 是上一个标签。议题 [#362](https://github.com/tanbamboo/rusql/issues/362)（M209）和 [#363](https://github.com/tanbamboo/rusql/issues/363)（M210）仍开放，所以这不是 MySQL 8.0 即插即用。

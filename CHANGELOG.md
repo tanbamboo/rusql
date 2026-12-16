@@ -9,6 +9,7 @@ User-friendly summaries and verification steps: [docs/en/release-notes.md](docs/
 
 ### Added
 
+- Agents keep `main` free of direct feature and bugfix commits. A user bug is appended to `docs/user_feedback/bugs.md` and a structured proposal to `docs/sbfp_logs.md`. A feature request is appended to `docs/user_feedback/feats.md` and `docs/sip_logs.md`, and the product specification and related ADRs are updated before the code. Feedback that is not entirely in English is stored as the original text plus an English translation. Workflow: [en](docs/en/workflows/user-feedback.md) · [zh-CN](docs/zh-CN/workflows/user-feedback.md).
 - GitHub Releases for every `v*` tag attach `rusql-server` and `rusql-cli` for Linux x86_64, Linux aarch64, macOS Apple silicon, macOS Intel, Windows x64, and Windows ARM64. Linux archives are statically linked. Windows archives use the static CRT. `SHA256SUMS` is uploaded with the archives. The publish job names the repository because it does not check out the tree. `v0.1.0-rc4` is the first release with these assets: https://github.com/tanbamboo/rusql/releases/tag/v0.1.0-rc4. Workflow: [release.yml](.github/workflows/release.yml).
 
 ## [0.1.0-rc4] - 2026-12-16
