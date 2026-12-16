@@ -1,9 +1,9 @@
 {
   "meta": {
-    "when": "2026-12-15 16:45",
-    "sha": "6a437b7",
+    "when": "2026-12-16 09:05",
+    "sha": "2fa204c",
     "client": "mysql  Ver 8.0.46-0ubuntu0.24.04.6 for Linux on x86_64 ((Ubuntu))",
-    "rusql_version": "rusql-server 0.1.0-rc2",
+    "rusql_version": "rusql-server 0.1.0-rc3",
     "mysql_version": "8.0.46"
   },
   "cases": [
@@ -38,7 +38,7 @@
       "zh": "\u5f53\u524d\u5e93\u3001\u7528\u6237\u548c\u8fde\u63a5\u53f7",
       "sql": "SELECT DATABASE(), USER(), CONNECTION_ID()",
       "rusql": {
-        "stdout": "DATABASE()\tUSER()\tCONNECTION_ID()\nNULL\troot@%\t3",
+        "stdout": "DATABASE()\tUSER()\tCONNECTION_ID()\nNULL\troot@%\t4",
         "stderr": "",
         "alive": true
       },
@@ -1238,12 +1238,12 @@
       "zh": "NOW()",
       "sql": "SELECT NOW()",
       "rusql": {
-        "stdout": "NOW()\n2026-12-15 08:46:22",
+        "stdout": "NOW()\n2026-12-16 01:06:20",
         "stderr": "",
         "alive": true
       },
       "mysql": {
-        "stdout": "NOW()\n2026-12-15 08:46:22",
+        "stdout": "NOW()\n2026-12-16 01:06:20",
         "stderr": "",
         "alive": true
       },

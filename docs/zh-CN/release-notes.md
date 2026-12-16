@@ -6,6 +6,18 @@
 
 ---
 
+## 最新：测试预发布 0.1.0-rc3（2026-12-16）
+
+**内容**：开发者预览测试标签，不是即插即用。`rusql-server --version` 打印 `0.1.0-rc3`。`SELECT VERSION()` 仍是 `8.0.33-rusql`。这个标签包含原先没有新标签的后续修复：空库 `mysql`、`performance_schema` 和 `sys`，MySQL 8.0 的 15 列 `SHOW INDEX`，包含排序键同行的 `RANGE` 帧，以及排序规则 255，官方客户端打印 `苹果`。本标签清单：94 一致、4 差异、0 缺口。报告：[fundamental-protocol-suite-2026-12-16-rc3.md](reports/fundamental-protocol-suite-2026-12-16-rc3.md)。
+
+仍有差异：`VERSION()` 是 `8.0.33-rusql`，`USER()` 主机和 `CONNECTION_ID()` 随连接变化，errno 1064 的解析器文本，以及 `SHOW DATABASES` 仍包含 `rusql`。这次运行里 `NOW()` 一致，它仍可能相差一秒。
+
+```bash
+cargo test -p rusql-server official_mysql_client_prints_utf8_apple
+cargo test -p rusql-executor window_frame_range_sum_and_groups_error
+python3 scripts/fundamental-protocol-suite.py
+```
+
 ## 0.1.0-rc2 后续（2026-12-15，没有新标签）
 
 **内容**：二进制版本仍是 `0.1.0-rc2`。`SHOW DATABASES` 列出空库 `mysql`、`performance_schema` 和 `sys`。`SHOW INDEX` 与 MySQL 8.0 的 15 列一致。`RANGE` 帧包含排序键的同行（对 id 1、2、4 的 `SUM(id)` 是 1、3、7）。字符串列使用排序规则 255，官方客户端打印 `苹果`。后续清单：94 一致、4 差异、0 缺口。报告：[fundamental-protocol-suite-2026-12-15-rc2-followup.md](reports/fundamental-protocol-suite-2026-12-15-rc2-followup.md)。
@@ -18,7 +30,7 @@ cargo test -p rusql-executor window_frame_range_sum_and_groups_error
 python3 scripts/fundamental-protocol-suite.py
 ```
 
-## 最新：测试预发布 0.1.0-rc2（2026-12-15）
+## 测试预发布 0.1.0-rc2（2026-12-15）
 
 **内容**：开发者预览测试标签，不是即插即用。`rusql-server --version` 打印 `0.1.0-rc2`。`SELECT VERSION()` 仍是 `8.0.33-rusql`。基础 MySQL 协议清单相对 MySQL 8.0.46 复测：89 一致、6 差异、3 缺口（原先 58 / 12 / 28）。报告：[fundamental-protocol-suite-2026-12-15-rc2.md](reports/fundamental-protocol-suite-2026-12-15-rc2.md)。
 

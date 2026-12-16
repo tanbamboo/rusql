@@ -6,6 +6,18 @@ What landed on `main` and how to verify it. For day-to-day usage see [user-guide
 
 ---
 
+## Latest: test prerelease 0.1.0-rc3 (2026-12-16)
+
+**What**: A developer-preview test tag, not a drop-in. `rusql-server --version` prints `0.1.0-rc3`. `SELECT VERSION()` stays `8.0.33-rusql`. This tag includes the checklist follow-up that previously had no tag: empty `mysql`, `performance_schema`, and `sys` schemas, MySQL 8.0's 15-column `SHOW INDEX`, `RANGE` frames that include order-key peers, and collation 255 so the official client prints `苹果`. Checklist on this tag: 94 match, 4 difference, 0 gap. Report: [fundamental-protocol-suite-2026-12-16-rc3.md](reports/fundamental-protocol-suite-2026-12-16-rc3.md).
+
+Still different: `VERSION()` is `8.0.33-rusql`, `USER()` host and `CONNECTION_ID()` differ per connection, errno 1064 parser text, and `SHOW DATABASES` still includes `rusql`. `NOW()` matched on this run and can still differ by one second.
+
+```bash
+cargo test -p rusql-server official_mysql_client_prints_utf8_apple
+cargo test -p rusql-executor window_frame_range_sum_and_groups_error
+python3 scripts/fundamental-protocol-suite.py
+```
+
 ## Follow-up on 0.1.0-rc2 (2026-12-15, no new tag)
 
 **What**: Same `0.1.0-rc2` binary version. `SHOW DATABASES` lists empty `mysql`, `performance_schema`, and `sys`. `SHOW INDEX` matches MySQL 8.0's 15 columns. `RANGE` frames include order-key peers (`SUM(id)` over 1, 2, 4 is 1, 3, 7). String columns use collation 255, so the official client prints `苹果`. Follow-up checklist: 94 match, 4 difference, 0 gap. Report: [fundamental-protocol-suite-2026-12-15-rc2-followup.md](reports/fundamental-protocol-suite-2026-12-15-rc2-followup.md).
@@ -18,7 +30,7 @@ cargo test -p rusql-executor window_frame_range_sum_and_groups_error
 python3 scripts/fundamental-protocol-suite.py
 ```
 
-## Latest: test prerelease 0.1.0-rc2 (2026-12-15)
+## Test prerelease 0.1.0-rc2 (2026-12-15)
 
 **What**: A developer-preview test tag, not a drop-in. `rusql-server --version` prints `0.1.0-rc2`. `SELECT VERSION()` stays `8.0.33-rusql`. The fundamental MySQL protocol checklist was rerun against MySQL 8.0.46: 89 match, 6 difference, 3 gap (was 58 / 12 / 28). Report: [fundamental-protocol-suite-2026-12-15-rc2.md](reports/fundamental-protocol-suite-2026-12-15-rc2.md).
 
