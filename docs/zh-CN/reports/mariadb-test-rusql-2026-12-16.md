@@ -107,6 +107,52 @@ rusql 的文本结果编码在 `crates/rusql-protocol/src/response.rs` 的 `text
 | `main.group_by` | SQL | 第 10 行，`GROUP BY SUM(1)`。rusql errno 1105；用例预期 errno 1111 |
 | `main.having` | 协议 | 第 5 行，`select count(a) ... having b > 0`。客户端错误 2000 |
 
+## 为什么 30 条里 0 条通过
+
+`mariadb-test` 只有在整份记录与 `.result` 一致时才算通过。每条用例都停在第一处问题上，所以没有任何记录被比较。MySQL、MariaDB 和 rusql 在日常 SQL 上仍然可以一致。这次运行没有检查这一点。
+
+### 11 条用例的结果，客户端读不出来
+
+这就是上面的协议行。`mariadb-test` 10.11 不置 `CLIENT_DEPRECATE_EOF`，仍然期待列定义和行之间有一个元数据 EOF。`crates/rusql-protocol/src/response.rs` 里的 `text_resultset_typed` 不发送这个 EOF。官方 MySQL 8.0 客户端会置这一位，所以同一构建上的基础清单能读结果集（相对 MySQL 8.0.46 为 94 一致、4 差异、0 缺口）。这个 MariaDB 客户端不能。
+
+非空结果变成客户端错误 2000。空结果会一直等：`main.alter_table_lock` 在空表 `SELECT * FROM t1` 上 8 秒后仍在运行。这个结果之前的语句已经成功：
+
+- `main.union` 里的 `CREATE TABLE` 和 INSERT 返回了 OK。失败的是后面的 `UNION` select。
+- `main.check_constraint` 里的 `CREATE TABLE ... CHECK` 返回了 OK。失败的是 `SHOW CREATE TABLE`。
+- `main.comments` 死在 `select 1+2/*hello*/+3`，还没到任何 `/*!50700*/` 或 `/*M!*/` 行。
+- `main.1st`、`adddate_454`、`ansi`、`bool`、`compare` 和 `having` 死在第一条 `SHOW`、`SELECT` 或 `EXPLAIN`。
+
+`main.alias` 是同一类，原因不同。文件是 latin1。`geprüft` 里的 `ü` 是字节 `0xFC`。rusql 要求 UTF-8，于是以 errno 1064 `Invalid MySQL packet` 拒绝这条 COM_QUERY。MySQL 和 MariaDB 接受连接字符集。这条 INSERT 前面的 `CREATE TABLE` 返回了 OK。
+
+这 11 条没有说明 `SELECT`、`SHOW` 或 `UNION` 的行是错的。它们说明这个客户端读不了这些行。
+
+### 19 条用例死在第一条被拒绝的语句上
+
+其中几条是 MariaDB 的测试辅助语句，不是人对着 MySQL 或 MariaDB 会输入的语句：
+
+- `almost_full`、`delete`、`order_by` 里的 `call mtr.add_suppression(...)`。Errno 1105。这个过程只存在于 `mtr` 里。
+- `select` 和 `join` 里来自 `include/default_optimizer_switch.inc` 的 `SET optimizer_switch=...`。Errno 1193。真正的 `SELECT` 和 `JOIN` 正文没有跑到。
+- `analyze_stmt` 里的 `SET join_cache_level=2`。Errno 1193。这个变量是 MariaDB 的，不是 MySQL 8.0 的基础功能。
+- `view` 第 1 行的 `INFORMATION_SCHEMA.PLUGINS`。Errno 1146。这是用例自己的插件检查。
+- `update` 里的 `if (select version() like ...)`。这是 mysqltest 的条件。rusql 把它当成 SQL，并以 errno 1105 拒绝 `LIKE`。
+
+其余停止点是 rusql 的真实缺口，比“基础功能不能用”窄：
+
+- `binary` 和三个 `comment_*` 里，`char(20) binary` 和列上的 `COMMENT` 是解析拒绝（errno 1064）。
+- `bigint` 里 `select ... -2147483648` 在一元减上失败（errno 1105）。
+- `case` 里 `CASE "b"` 失败，因为执行器不接受双引号字符串（errno 1105）。
+- `bulk_replace` 里 `REPLACE` 撞上重复键（errno 1062），没有替换那一行。
+- `insert` 和 `limit` 里 `INSERT ... VALUES (a+2)` 与 `INSERT () VALUES ()` 失败（errno 1105）。
+- `cast` 里 `SET timestamp=...` 是未知变量（errno 1193）。
+- `GROUP BY SUM(1)` 在 MySQL 和 MariaDB 上同样非法。rusql 也拒绝它，但 errno 是 1105 而不是 1111（`group_by`）。两边都失败。用例仍算失败，因为 errno 文本不一致。
+
+### 这个 0 表示什么
+
+- 它表示这个客户端和这个运行器没能跑完一条用例。
+- 它不表示 `CREATE`、`INSERT`、`SELECT 1` 或简单过滤被比较后发现不一致。失败用例里已有若干这类语句返回了 OK。
+- 它不否定 MySQL 8.0 清单。那份清单用的是官方 MySQL 客户端，该客户端会置 `CLIENT_DEPRECATE_EOF`。
+- 以后的运行要测量基础功能是否一致，rusql 得先给未置 `CLIENT_DEPRECATE_EOF` 的客户端发送经典元数据 EOF，并且切片要跳过 `mtr.*` 辅助过程和只属于 MariaDB 的准备变量。
+
 ## MariaDB 如何记录与 MySQL 的差异
 
 MariaDB 把自己的预期记录写在 `.result` 里。套件里没有第二份“这是 MySQL 会打印的内容”的文件。10.11.14 这棵树用四个地方记录 MariaDB 与 MySQL 的差异。这次 rusql 运行没有走到结果比较，所以 30 条失败都不是这类差异。下面描述的是套件文件本身在做什么。

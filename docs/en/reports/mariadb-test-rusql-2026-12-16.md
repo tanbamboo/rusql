@@ -107,6 +107,52 @@ A packet trace of `SHOW DATABASES` from `main.1st` shows column count, the `Data
 | `main.group_by` | sql | Line 10, `GROUP BY SUM(1)`. rusql errno 1105; the test expected errno 1111 |
 | `main.having` | protocol | Line 5, `select count(a) ... having b > 0`. Client error 2000 |
 
+## Why 0 of 30 passed
+
+`mariadb-test` passes a case only when the whole transcript matches the `.result` file. Every case stopped at the first problem, so no transcript was compared. MySQL, MariaDB, and rusql can still agree on ordinary SQL. This run did not check that.
+
+### Eleven cases never returned a result the client could read
+
+These are the protocol rows above. `mariadb-test` 10.11 leaves `CLIENT_DEPRECATE_EOF` unset and still expects a metadata EOF between column definitions and rows. `text_resultset_typed` in `crates/rusql-protocol/src/response.rs` does not send that EOF. The official MySQL 8.0 client sets the flag, which is why the fundamental checklist on this build can read result sets (94 match, 4 difference, 0 gap against MySQL 8.0.46). This MariaDB client cannot.
+
+A non-empty result becomes client error 2000. An empty result waits: `main.alter_table_lock` was still running after 8 seconds on `SELECT * FROM t1`. Statements before that result already succeeded:
+
+- `CREATE TABLE` and the inserts in `main.union` returned OK. The failure is the following `UNION` select.
+- `CREATE TABLE ... CHECK` in `main.check_constraint` returned OK. The failure is `SHOW CREATE TABLE`.
+- `main.comments` dies on `select 1+2/*hello*/+3`, before any `/*!50700*/` or `/*M!*/` line.
+- `main.1st`, `adddate_454`, `ansi`, `bool`, `compare`, and `having` die on the first `SHOW`, `SELECT`, or `EXPLAIN`.
+
+`main.alias` is the same class for a different reason. The file is latin1. The `ü` in `geprüft` is byte `0xFC`. rusql rejects that COM_QUERY as errno 1064 `Invalid MySQL packet` because it requires UTF-8. MySQL and MariaDB accept the connection character set. The `CREATE TABLE` above that INSERT returned OK.
+
+These 11 cases do not show that `SELECT`, `SHOW`, or `UNION` produced the wrong rows. They show that this client could not read the rows.
+
+### Nineteen cases died on the first rejected statement
+
+Several of those statements are MariaDB's test harness, not a statement a person types against MySQL or MariaDB:
+
+- `call mtr.add_suppression(...)` in `almost_full`, `delete`, and `order_by`. Errno 1105. That procedure exists only inside `mtr`.
+- `SET optimizer_switch=...` from `include/default_optimizer_switch.inc` in `select` and `join`. Errno 1193. The real `SELECT` and `JOIN` bodies never ran.
+- `SET join_cache_level=2` in `analyze_stmt`. Errno 1193. That variable is MariaDB's, not a MySQL 8.0 fundamental.
+- `INFORMATION_SCHEMA.PLUGINS` in `view`, line 1. Errno 1146. This is the test's plugin guard.
+- `if (select version() like ...)` in `update`. That is a mysqltest conditional. rusql treated the condition as SQL and rejected `LIKE` with errno 1105.
+
+The remaining stops are real rusql gaps, and they are narrower than "fundamental features do not work":
+
+- `char(20) binary` and `COMMENT` on a column are parser rejects (errno 1064) in `binary` and the three `comment_*` tests.
+- `select ... -2147483648` fails on unary minus (errno 1105) in `bigint`.
+- `CASE "b"` fails because the executor does not accept a double-quoted string (errno 1105) in `case`.
+- `REPLACE` hits a duplicate key (errno 1062) in `bulk_replace` instead of replacing the row.
+- `INSERT ... VALUES (a+2)` and `INSERT () VALUES ()` fail in `insert` and `limit` (errno 1105).
+- `SET timestamp=...` is an unknown variable (errno 1193) in `cast`.
+- `GROUP BY SUM(1)` is illegal on MySQL and MariaDB too. rusql also rejects it, but with errno 1105 instead of 1111 (`group_by`). Both sides fail. The test still counts as failed because the errno text does not match.
+
+### What the 0 means
+
+- It means this client and this runner could not finish a case.
+- It does not mean `CREATE`, `INSERT`, `SELECT 1`, or a simple filter were compared and found different. Several of those statements already returned OK inside the failing cases.
+- It does not contradict the MySQL 8.0 checklist. That checklist uses the official MySQL client, which sets `CLIENT_DEPRECATE_EOF`.
+- A later run can measure fundamental agreement only after rusql sends the classic metadata EOF to a client that did not set `CLIENT_DEPRECATE_EOF`, and after the slice skips `mtr.*` helpers and MariaDB-only setup variables.
+
 ## How MariaDB records differences from MySQL
 
 MariaDB keeps its own expected transcript in `.result` files. A second file that says "this is what MySQL prints" is not part of the suite. The 10.11.14 tree records MariaDB-versus-MySQL behavior in four places. This rusql run did not reach a result comparison, so none of the 30 failures are that kind of difference. The mechanisms below are what the suite files do.

@@ -18,7 +18,7 @@ cargo test -p rusql-executor session_info_functions_with_session
 SELECT USER(), CURRENT_USER(), CONNECTION_ID();
 ```
 
-**内容**：对 rusql `0.1.0-rc3` 跑了 MariaDB 10.11 的 `mariadb-test` 切片。30 条里 0 条通过。MariaDB 客户端不置 `CLIENT_DEPRECATE_EOF`，rusql 的文本结果集没有元数据 EOF，客户端以错误 2000 停止（空结果则会挂起）。`mariadb-test-run --extern` 在 `SHOW VARIABLES` 上中止。MariaDB 记录的是自己的 `.result`；`.rdiff` 用于 MariaDB 的 combination，`/*!50700*/` 注释被忽略，`/*M!*/` 注释会执行。这不取代 `mysql-diff`，也不表示 MySQL 8.0 已经完成。报告：[mariadb-test-rusql-2026-12-16.md](reports/mariadb-test-rusql-2026-12-16.md)。
+**内容**：对 rusql `0.1.0-rc3` 跑了 MariaDB 10.11 的 `mariadb-test` 切片。30 条里 0 条通过，而且没有任何一条比较了 `.result`。MariaDB 客户端不置 `CLIENT_DEPRECATE_EOF`，结果集以错误 2000 停止或挂起。其余用例死在第一条被拒绝的语句上，多数是 `mtr` 辅助过程。这不是基础 SQL 的比较，也不取代 `mysql-diff`。报告：[mariadb-test-rusql-2026-12-16.md](reports/mariadb-test-rusql-2026-12-16.md)。
 
 ## 最新：测试预发布 0.1.0-rc3（2026-12-16）
 
