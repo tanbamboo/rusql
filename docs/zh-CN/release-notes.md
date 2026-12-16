@@ -18,6 +18,8 @@ cargo test -p rusql-executor session_info_functions_with_session
 SELECT USER(), CURRENT_USER(), CONNECTION_ID();
 ```
 
+**内容**：对 rusql `0.1.0-rc3` 跑了 MariaDB 10.11 的 `mariadb-test` 切片。30 条里 0 条通过。MariaDB 客户端不置 `CLIENT_DEPRECATE_EOF`，rusql 的文本结果集没有元数据 EOF，客户端以错误 2000 停止（空结果则会挂起）。`mariadb-test-run --extern` 在 `SHOW VARIABLES` 上中止。MariaDB 记录的是自己的 `.result`；`.rdiff` 用于 MariaDB 的 combination，`/*!50700*/` 注释被忽略，`/*M!*/` 注释会执行。这不取代 `mysql-diff`，也不表示 MySQL 8.0 已经完成。报告：[mariadb-test-rusql-2026-12-16.md](reports/mariadb-test-rusql-2026-12-16.md)。
+
 ## 最新：测试预发布 0.1.0-rc3（2026-12-16）
 
 **内容**：开发者预览测试标签，不是即插即用。`rusql-server --version` 打印 `0.1.0-rc3`。`SELECT VERSION()` 仍是 `8.0.33-rusql`。这个标签包含原先没有新标签的后续修复：空库 `mysql`、`performance_schema` 和 `sys`，MySQL 8.0 的 15 列 `SHOW INDEX`，包含排序键同行的 `RANGE` 帧，以及排序规则 255，官方客户端打印 `苹果`。本标签清单：94 一致、4 差异、0 缺口。报告：[fundamental-protocol-suite-2026-12-16-rc3.md](reports/fundamental-protocol-suite-2026-12-16-rc3.md)。

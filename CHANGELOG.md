@@ -7,6 +7,10 @@ User-friendly summaries and verification steps: [docs/en/release-notes.md](docs/
 
 ## [Unreleased]
 
+### Added
+
+- **Docs** — MariaDB 10.11 `mariadb-test` slice against rusql: 0 of 30 passed. Eleven cases stop because the MariaDB client does not set `CLIENT_DEPRECATE_EOF` and rusql omits the metadata EOF; nineteen stop on a SQL error before any `.result` comparison. `mariadb-test-run --extern` aborts on `SHOW VARIABLES`. This does not replace `mysql-diff` and does not complete MySQL 8.0. [en](docs/en/reports/mariadb-test-rusql-2026-12-16.md) · [zh-CN](docs/zh-CN/reports/mariadb-test-rusql-2026-12-16.md).
+
 ### Fixed
 
 - `USER()` and `SESSION_USER()` return the TCP client address (`root@127.0.0.1` when the client connects to this host). `CURRENT_USER()` stays the authenticated account (`root@%`). `CONNECTION_ID()` stays this server's id. The fundamental checklist treats the host and the id as per-connection values (Fixes #466).
