@@ -9,7 +9,7 @@ User-friendly summaries and verification steps: [docs/en/release-notes.md](docs/
 
 ### Added
 
-- GitHub Releases for every `v*` tag attach `rusql-server` and `rusql-cli` for Linux x86_64, Linux aarch64, macOS Apple silicon, macOS Intel, Windows x64, and Windows ARM64. Linux archives are statically linked. Windows archives use the static CRT. `SHA256SUMS` is uploaded with the archives. `v0.1.0-rc4` is the first release that gets these assets. Workflow: [release.yml](.github/workflows/release.yml).
+- GitHub Releases for every `v*` tag attach `rusql-server` and `rusql-cli` for Linux x86_64, Linux aarch64, macOS Apple silicon, macOS Intel, Windows x64, and Windows ARM64. Linux archives are statically linked. Windows archives use the static CRT. `SHA256SUMS` is uploaded with the archives. The publish job names the repository because it does not check out the tree. `v0.1.0-rc4` is the first release with these assets: https://github.com/tanbamboo/rusql/releases/tag/v0.1.0-rc4. Workflow: [release.yml](.github/workflows/release.yml).
 
 ## [0.1.0-rc4] - 2026-12-16
 

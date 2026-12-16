@@ -4,7 +4,7 @@
 |-------|-------|
 | Last updated | 2026-12-16 |
 | Branch | `main` |
-| Next step | `v0.1.0-rc4` is tagged. `.github/workflows/release.yml` builds `rusql-server` and `rusql-cli` for Linux x86_64, Linux aarch64, macOS Apple silicon, macOS Intel, Windows x64, and Windows ARM64 on every `v*` tag and uploads them to that GitHub Release. The rc4 tag predates the workflow, so it is backfilled with `workflow_dispatch` input `v0.1.0-rc4`. Release: https://github.com/tanbamboo/rusql/releases/tag/v0.1.0-rc4. `VERSION()` stays `8.0.33-rusql`. Fundamental suite: 98 match, 0 difference, 0 gap. **#362 (M209) and #363 (M210) stay open.** Ultimate MySQL 8.0 goal is **not** complete. |
+| Next step | `v0.1.0-rc4` release assets are attached: Linux x86_64, Linux aarch64, macOS Apple silicon, macOS Intel, Windows x64, Windows ARM64, and `SHA256SUMS`. https://github.com/tanbamboo/rusql/releases/tag/v0.1.0-rc4. `.github/workflows/release.yml` builds the same set on every later `v*` tag. The publish job sets `GH_REPO` because it does not check out the tree. `VERSION()` stays `8.0.33-rusql`. **#362 (M209) and #363 (M210) stay open.** Ultimate MySQL 8.0 goal is **not** complete. |
 
 ## Ultimate goal
 
