@@ -4,7 +4,7 @@
 |-------|-------|
 | Last updated | 2026-12-16 |
 | Branch | `main` |
-| Next step | `v0.1.0-rc4` is tagged and published as a developer preview, not a drop-in. Release: https://github.com/tanbamboo/rusql/releases/tag/v0.1.0-rc4. `rusql-server --version` prints `0.1.0-rc4`. `VERSION()` stays `8.0.33-rusql`. Fundamental suite: 98 match, 0 difference, 0 gap. Reports: [fundamental-protocol-suite-2026-12-16-rc4.md](docs/en/reports/fundamental-protocol-suite-2026-12-16-rc4.md), [v0.1.0-rc4-test-report.md](docs/en/reports/v0.1.0-rc4-test-report.md). Checklist bugs #465–#504 are closed. M202–M208 are on `main`. **#362 (M209) and #363 (M210) stay open.** Do not treat them as the next issue to close. Ultimate MySQL 8.0 goal is **not** complete. |
+| Next step | `v0.1.0-rc4` is tagged. `.github/workflows/release.yml` builds `rusql-server` and `rusql-cli` for Linux x86_64, Linux aarch64, macOS Apple silicon, macOS Intel, Windows x64, and Windows ARM64 on every `v*` tag and uploads them to that GitHub Release. The rc4 tag predates the workflow, so it is backfilled with `workflow_dispatch` input `v0.1.0-rc4`. Release: https://github.com/tanbamboo/rusql/releases/tag/v0.1.0-rc4. `VERSION()` stays `8.0.33-rusql`. Fundamental suite: 98 match, 0 difference, 0 gap. **#362 (M209) and #363 (M210) stay open.** Ultimate MySQL 8.0 goal is **not** complete. |
 
 ## Ultimate goal
 

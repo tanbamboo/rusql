@@ -8,6 +8,14 @@
 
 ## 未发布
 
+**内容**：每个 `v*` GitHub Release 都会附上可下载的 `rusql-server` 和 `rusql-cli`，覆盖 Linux x86_64、Linux aarch64、macOS Apple 芯片、macOS Intel、Windows x64 和 Windows ARM64。Linux 压缩包是静态链接。Windows 压缩包不需要单独安装 Visual C++ 运行库。发布页上有 `SHA256SUMS`。`v0.1.0-rc4` 是第一份带这些文件的发布。这仍是开发者预览，不是 MySQL 8.0 即插即用。
+
+```bash
+# 解压本机对应的压缩包后（Linux 或 macOS）
+./rusql-server --version
+./rusql-server --port 3307 --data-dir ./rusql-data
+```
+
 ## 最新：测试预发布 0.1.0-rc4（2026-12-16）
 
 **内容**：开发者预览测试标签，不是即插即用。`rusql-server --version` 打印 `0.1.0-rc4`。`SELECT VERSION()` 仍是 `8.0.33-rusql`。rc3 是上一个标签。议题 [#362](https://github.com/tanbamboo/rusql/issues/362)（M209）和 [#363](https://github.com/tanbamboo/rusql/issues/363)（M210）仍开放，所以这不是 MySQL 8.0 即插即用。

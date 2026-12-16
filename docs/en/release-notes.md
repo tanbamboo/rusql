@@ -8,6 +8,14 @@ What landed on `main` and how to verify it. For day-to-day usage see [user-guide
 
 ## Unreleased
 
+**What**: Every `v*` GitHub Release now includes downloadable `rusql-server` and `rusql-cli` builds for Linux x86_64, Linux aarch64, macOS Apple silicon, macOS Intel, Windows x64, and Windows ARM64. Linux archives are static. Windows archives do not need a separate Visual C++ runtime. `SHA256SUMS` is on the release. `v0.1.0-rc4` is included. This is still a developer preview, not a MySQL 8.0 drop-in.
+
+```bash
+# Linux or macOS, after unpacking the archive for this machine
+./rusql-server --version
+./rusql-server --port 3307 --data-dir ./rusql-data
+```
+
 ## Latest: test prerelease 0.1.0-rc4 (2026-12-16)
 
 **What**: A developer-preview test tag, not a drop-in. `rusql-server --version` prints `0.1.0-rc4`. `SELECT VERSION()` stays `8.0.33-rusql`. rc3 is the previous tag. Issues [#362](https://github.com/tanbamboo/rusql/issues/362) (M209) and [#363](https://github.com/tanbamboo/rusql/issues/363) (M210) stay open, so this is not a MySQL 8.0 drop-in.

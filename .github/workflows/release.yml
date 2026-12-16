@@ -1,0 +1,207 @@
+# Build rusql-server and rusql-cli for every v* tag and attach them to that
+# GitHub Release. workflow_dispatch rebuilds an existing tag (the v0.1.0-rc4
+# tag predates this file, so the first run is a dispatch with tag=v0.1.0-rc4).
+# The workflow definition comes from the branch that starts the run. The
+# checkout ref is the tag, so the binaries match that tag's source.
+
+name: Release binaries
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build, for example v0.1.0-rc4
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-binaries-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+            musl: true
+            ext: ""
+            archive: tar.gz
+            rustflags: ""
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            musl: true
+            ext: ""
+            archive: tar.gz
+            rustflags: ""
+          - os: macos-15
+            target: aarch64-apple-darwin
+            musl: false
+            ext: ""
+            archive: tar.gz
+            rustflags: ""
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            musl: false
+            ext: ""
+            archive: tar.gz
+            rustflags: ""
+          - os: windows-2022
+            target: x86_64-pc-windows-msvc
+            musl: false
+            ext: ".exe"
+            archive: zip
+            rustflags: "-C target-feature=+crt-static"
+          - os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            musl: false
+            ext: ".exe"
+            archive: zip
+            rustflags: "-C target-feature=+crt-static"
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+      TARGET: ${{ matrix.target }}
+      EXT: ${{ matrix.ext }}
+      ARCHIVE: ${{ matrix.archive }}
+      RUSTFLAGS: ${{ matrix.rustflags }}
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - name: Check out the release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - name: Require a v* tag whose Cargo version matches
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$RELEASE_TAG" in
+            v*) ;;
+            *) echo "tag must start with v, got: $RELEASE_TAG"; exit 1 ;;
+          esac
+          version="${RELEASE_TAG#v}"
+          grep -F "version = \"${version}\"" Cargo.toml
+          echo "VERSION=${version}" >> "$GITHUB_ENV"
+
+      - name: Install the musl toolchain
+        if: matrix.musl
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Build rusql-server and rusql-cli
+        shell: bash
+        run: cargo build --release --target "$TARGET" -p rusql-server -p rusql-cli
+
+      - name: Pack the archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="target/${TARGET}/release/rusql-server${EXT}"
+          cli="target/${TARGET}/release/rusql-cli${EXT}"
+          test -f "$bin"
+          test -f "$cli"
+          version_out="$("$bin" --version)"
+          printf '%s\n' "$version_out"
+          printf '%s\n' "$version_out" | grep -F "$VERSION"
+          if [[ "$TARGET" == *-linux-musl ]]; then
+            if ldd "$bin" >/tmp/ldd.txt 2>&1; then
+              if grep -q 'libc\.so' /tmp/ldd.txt; then
+                echo "musl binary is dynamically linked to libc"
+                cat /tmp/ldd.txt
+                exit 1
+              fi
+            fi
+          fi
+          name="rusql-${VERSION}-${TARGET}"
+          mkdir -p "stage/${name}"
+          cp "$bin" "$cli" "stage/${name}/"
+          {
+            echo "rusql ${VERSION} (${TARGET})"
+            echo "Developer preview. Not a MySQL 8.0 drop-in."
+            echo
+            echo "Linux and macOS:"
+            echo "  ./rusql-server --port 3307 --data-dir ./rusql-data"
+            echo "  mysql -h 127.0.0.1 -P 3307 -u root --protocol=TCP"
+            echo
+            echo "Windows:"
+            echo "  rusql-server.exe --port 3307 --data-dir rusql-data"
+            echo "  mysql -h 127.0.0.1 -P 3307 -u root --protocol=TCP"
+            echo
+            echo "Chinese messages / 中文界面: set RUSQL_LOCALE=zh-CN before starting."
+            echo "rusql-server --version prints ${VERSION}. SELECT VERSION() stays 8.0.33-rusql."
+            echo "This archive also contains rusql-cli."
+          } > "stage/${name}/README.txt"
+          mkdir -p out
+          if [[ "$ARCHIVE" == "zip" ]]; then
+            if command -v python >/dev/null 2>&1; then
+              py=python
+            else
+              py=python3
+            fi
+            "$py" - "$name" "out/${name}.zip" << 'PY'
+          import os, sys, zipfile
+          folder, dest = sys.argv[1], sys.argv[2]
+          root = os.path.join("stage", folder)
+          with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as zf:
+              for dirpath, _, files in os.walk(root):
+                  for filename in files:
+                      path = os.path.join(dirpath, filename)
+                      zf.write(path, os.path.relpath(path, "stage"))
+          PY
+          else
+            tar -C stage -czf "out/${name}.tar.gz" "$name"
+          fi
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: out/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish release assets
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - name: Download archives
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Upload archives and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd dist
+          ls -l
+          test "$(find . -maxdepth 1 -type f \( -name '*.tar.gz' -o -name '*.zip' \) | wc -l)" -eq 6
+          sha256sum *.tar.gz *.zip | tee SHA256SUMS
+          gh release upload "$RELEASE_TAG" *.tar.gz *.zip SHA256SUMS --clobber
+          gh release view "$RELEASE_TAG" --json body --jq .body > /tmp/release-body.md
+          if ! grep -q '## Binaries' /tmp/release-body.md; then
+            printf '\n## Binaries\n\n%s\n' 'Assets are `rusql-server` and `rusql-cli` for Linux x86_64, Linux aarch64, macOS Apple silicon, macOS Intel, Windows x64, and Windows ARM64. Linux archives are statically linked. Windows archives use the static CRT. Check `SHA256SUMS`, unpack, and run `rusql-server --port 3307 --data-dir ./rusql-data` (`rusql-server.exe` on Windows). Developer preview. Not a MySQL 8.0 drop-in.' >> /tmp/release-body.md
+            gh release edit "$RELEASE_TAG" --notes-file /tmp/release-body.md
+          fi
+          gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name'

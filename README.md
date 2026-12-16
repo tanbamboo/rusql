@@ -157,6 +157,10 @@ A MySQL 8.0-compatible database written in Rust, built with [Harness Engineering
 
 ## Quick Start
 
+Download a build from the [v0.1.0-rc4 release](https://github.com/tanbamboo/rusql/releases/tag/v0.1.0-rc4). Every later `v*` tag gets the same archives: Linux x86_64, Linux aarch64, macOS Apple silicon, macOS Intel, Windows x64, and Windows ARM64. Linux archives are static. Check `SHA256SUMS`, unpack, and run `rusql-server` (`rusql-server.exe` on Windows) on port 3307. See [user-guide.md](docs/en/user-guide.md).
+
+To build from source:
+
 ```bash
 cargo build --release
 cargo run -p rusql-server -- --port 3307 --data-dir ./rusql-data
