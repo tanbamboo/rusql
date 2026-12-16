@@ -141,6 +141,33 @@ fn is_timestamp_cell(text: &str) -> bool {
         && value.as_bytes()[10] == b' '
 }
 
+/// `NOW()` is a clock, so a one-second skew still matches.
+fn normalize_transcript(text: &str) -> String {
+    text.split("\n---\n")
+        .map(normalize_now_block)
+        .collect::<Vec<_>>()
+        .join("\n---\n")
+}
+
+fn normalize_now_block(block: &str) -> String {
+    let Some((statement, rest)) = block.split_once('\n') else {
+        return block.to_string();
+    };
+    if !statement.trim().eq_ignore_ascii_case("SELECT NOW()") {
+        return block.to_string();
+    }
+    let newline = if rest.ends_with('\n') { "\n" } else { "" };
+    let trimmed = rest.trim_end_matches('\n');
+    if !is_timestamp_cell(trimmed) {
+        return block.to_string();
+    }
+    let mut lines: Vec<&str> = trimmed.lines().collect();
+    if lines.len() >= 2 {
+        lines[1] = "<timestamp>";
+    }
+    format!("{statement}\n{}{newline}", lines.join("\n"))
+}
+
 fn load_expected(path: &Path, actual: &str) -> String {
     if std::env::var("RUSQL_RECORD_CHECKLIST").ok().as_deref() == Some("1") {
         fs::write(path, actual).unwrap_or_else(|err| panic!("write {}: {err}", path.display()));
@@ -175,8 +202,8 @@ fn checklist_bug_reproductions_match_their_expected_transcripts() {
             continue;
         }
         assert_eq!(
-            actual,
-            expected,
+            normalize_transcript(&actual),
+            normalize_transcript(&expected),
             "transcript mismatch for {}",
             sql_path.display()
         );
