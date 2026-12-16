@@ -1,0 +1,58 @@
+SELECT VERSION()
+VERSION()
+8.0.33-rusql
+---
+SELECT DATABASE(), USER(), CONNECTION_ID()
+DATABASE()	USER()	CONNECTION_ID()
+rusql	root@%	1
+---
+SELECT 1 AS n, 'hello' AS s, NULL AS z
+n	s	z
+1	hello	
+---
+CREATE DATABASE shop
+OK 0
+---
+USE shop
+OK 0
+---
+SELECT DATABASE()
+DATABASE()
+shop
+---
+SHOW DATABASES
+Database
+information_schema
+mysql
+performance_schema
+shop
+sys
+---
+CREATE DATABASE IF NOT EXISTS shop
+OK 0
+---
+CREATE TABLE products (id INT PRIMARY KEY, name VARCHAR(32) NOT NULL, price DECIMAL(10,2) NOT NULL, category VARCHAR(16) DEFAULT 'misc', note VARCHAR(64))
+OK 0
+---
+SHOW TABLES
+Tables_in_shop
+products
+---
+DESCRIBE products
+Field	Type	Null	Key	Default	Extra
+id	int	NO	PRI	NULL	
+name	varchar(32)	NO		NULL	
+price	decimal(10,2)	NO		NULL	
+category	varchar(16)	YES		misc	
+note	varchar(64)	YES		NULL	
+---
+SHOW CREATE TABLE products
+Table	Create Table
+products	CREATE TABLE `products` (
+  `id` int NOT NULL,
+  `name` varchar(32) NOT NULL,
+  `price` decimal(10,2) NOT NULL,
+  `category` varchar(16) DEFAULT 'misc',
+  `note` varchar(64) DEFAULT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
