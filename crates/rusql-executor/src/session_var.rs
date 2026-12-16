@@ -15,7 +15,8 @@ use sqlparser::ast::{
 };
 use std::collections::HashMap;
 
-/// Matches handshake `server_version` and `VERSION()` (MySQL 8.0-compatible).
+/// Handshake `server_version`, binlog header, and `VERSION()`.
+/// This stays `8.0.33-rusql`. It is rusql's identity, not MySQL's patch level.
 pub(crate) const SERVER_VERSION: &str = "8.0.33-rusql";
 
 /// Stable `@@version_comment` stub (same string historically returned by the identifier special-case).

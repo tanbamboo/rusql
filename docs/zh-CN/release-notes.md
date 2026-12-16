@@ -8,7 +8,7 @@
 
 ## 未发布
 
-**内容**：`USER()` 和 `SESSION_USER()` 返回 `user@客户端地址`。`CURRENT_USER()` 仍是 `user@账号主机`。`CONNECTION_ID()` 仍是本服务器的连接号，所以不会等于另一进程里 MySQL 的连接号。`SHOW DATABASES` 不再列出内部目录 `rusql`。`USE rusql` 仍然成功。解析失败使用 MySQL 的 errno 1064 措辞（`near '...' at line N` 的中文对应句）。SQLSTATE 仍是 `42000`。
+**内容**：`USER()` 和 `SESSION_USER()` 返回 `user@客户端地址`。`CURRENT_USER()` 仍是 `user@账号主机`。`CONNECTION_ID()` 仍是本服务器的连接号，所以不会等于另一进程里 MySQL 的连接号。`SHOW DATABASES` 不再列出内部目录 `rusql`。`USE rusql` 仍然成功。解析失败使用 MySQL 的 errno 1064 措辞（`near '...' at line N` 的中文对应句）。SQLSTATE 仍是 `42000`。`VERSION()` 有意保持 `8.0.33-rusql`：握手和 binlog 头使用同一个标识，清单按这个标识判定，而不是要求变成 MySQL 的 `8.0.46`。
 
 ```bash
 cargo test -p rusql-executor session_info_functions_with_session

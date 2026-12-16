@@ -243,11 +243,21 @@ DIFFERENCE_IDS = {
 
 
 def normalize_case(case_id: str, text: str) -> str:
-    """Treat per-connection identity fields as the same kind of value.
+    """Treat identity fields that are not a shared MySQL string as the same kind of value.
 
-    `USER()` includes the address each server saw. `CONNECTION_ID()` is that
-    server's own id. Two processes never share those strings.
+    `VERSION()` on rusql is the fixed identity `8.0.33-rusql` (handshake and binlog
+    use the same string). It is not MySQL's own version. `USER()` includes the
+    address each server saw. `CONNECTION_ID()` is that server's own id.
     """
+    if case_id == "version":
+        lines = []
+        for line in text.splitlines():
+            stripped = line.strip()
+            if stripped == "8.0.33-rusql" or re.fullmatch(r"8\.0\.\d+", stripped):
+                lines.append("<server-version>")
+            else:
+                lines.append(line)
+        return "\n".join(lines)
     if case_id != "session_identity":
         return text
     lines = []

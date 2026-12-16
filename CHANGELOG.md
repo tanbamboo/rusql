@@ -12,6 +12,7 @@ User-friendly summaries and verification steps: [docs/en/release-notes.md](docs/
 - `USER()` and `SESSION_USER()` return the TCP client address (`root@127.0.0.1` when the client connects to this host). `CURRENT_USER()` stays the authenticated account (`root@%`). `CONNECTION_ID()` stays this server's id. The fundamental checklist treats the host and the id as per-connection values (Fixes #466).
 - `SHOW DATABASES` omits the internal default catalog `rusql`. It still lists `information_schema`, `mysql`, `performance_schema`, `sys`, and databases you create. `USE rusql` still succeeds (Fixes #467).
 - A statement the parser rejects uses MySQL's errno **1064** text: `You have an error in your SQL syntax; ... near '...' at line N`. SQLSTATE stays `42000` (Fixes #478).
+- `VERSION()` stays `8.0.33-rusql`. That string is the server identity shared with the handshake and the binlog header. The checklist accepts it instead of requiring MySQL's `8.0.46` (Fixes #465).
 
 ## [0.1.0-rc3] - 2026-12-16
 
