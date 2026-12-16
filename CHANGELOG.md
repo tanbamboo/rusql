@@ -7,6 +7,10 @@ User-friendly summaries and verification steps: [docs/en/release-notes.md](docs/
 
 ## [Unreleased]
 
+### Fixed
+
+- `USER()` and `SESSION_USER()` return the TCP client address (`root@127.0.0.1` when the client connects to this host). `CURRENT_USER()` stays the authenticated account (`root@%`). `CONNECTION_ID()` stays this server's id. The fundamental checklist treats the host and the id as per-connection values (Fixes #466).
+
 ## [0.1.0-rc3] - 2026-12-16
 
 Test prerelease. Not a MySQL 8.0 drop-in. `rusql-server --version` prints `0.1.0-rc3`. `VERSION()` stays `8.0.33-rusql`.
