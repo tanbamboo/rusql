@@ -246,6 +246,18 @@ node scripts/doc-parity.mjs
 
 原生 UDF 共享库因**安全**原因列为 **out of scope**。`CREATE FUNCTION … SONAME` 与 `CREATE AGGREGATE FUNCTION … SONAME` 是文档化的解析拒绝（errno **1064**）。rusql 不会 `dlopen` 用户 `.so` / `.dll`。SQL 存储函数（`CREATE FUNCTION … BEGIN … END`，M63）仍可用。这不是插件加载器（M202）。详情见[兼容性报告](reports/rusql-vs-mysql.md)、[SKIPS.md](../../tests/mysql-test/SKIPS.md)、ADR [adr-m201-udf-so.md](architecture/adr-m201-udf-so.md)。这不表示 MySQL 8.0 兼容已经完成。
 
+### 插件加载器（M202）
+
+`INSTALL PLUGIN` 和 `UNINSTALL PLUGIN` 是文档化的解析拒绝（errno **1064**）。rusql 不会 `dlopen` 指定的库，也不会创建 `mysql.plugin`。`SELECT * FROM mysql.plugin` 仍是 errno **1146**。ADR：[adr-m202-plugin-loader.md](architecture/adr-m202-plugin-loader.md)。这不表示 MySQL 8.0 兼容已经完成。
+
+```bash
+cargo test -p rusql-executor install_plugin
+```
+
+```sql
+INSTALL PLUGIN auth_test SONAME 'auth_test.so';
+```
+
 ```bash
 cargo test -p rusql-sql udf_soname_rejected
 ```

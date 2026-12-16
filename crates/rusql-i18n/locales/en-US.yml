@@ -187,6 +187,7 @@ sql:
   clone_dest_not_empty: "Clone destination directory exists and is not empty"
   clone_os_error: "Clone operating system error: %{detail}"
   udf_soname_not_supported: "CREATE FUNCTION … SONAME (native UDF shared libraries) is out of scope and is not loaded"
+  plugin_not_supported: "INSTALL PLUGIN and UNINSTALL PLUGIN are not supported; rusql does not load plugins"
 
 programs:
   procedure_exists: "PROCEDURE %{name} already exists"
