@@ -4,6 +4,27 @@ use rusql_sql::validate_functional_index_expression;
 use sqlparser::ast::{BinaryOperator, Expr, Select, SetExpr, Value};
 
 /// MySQL EXPLAIN `type` column values (subset).
+/// How a two-table equijoin is executed (M205).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JoinMethod {
+    NestedLoop,
+    Hash,
+}
+
+/// Nested-loop cost is the comparison count `left * right`.
+/// Hash cost is one build plus one probe, `left + right`.
+/// Hash is chosen only when that product is worse than the hash cost by a small margin.
+/// There is no grace-hash spill.
+pub fn choose_join_method(left_rows: u64, right_rows: u64) -> JoinMethod {
+    let nested = left_rows.saturating_mul(right_rows);
+    let hash = left_rows.saturating_add(right_rows);
+    if nested > hash.saturating_add(32) {
+        JoinMethod::Hash
+    } else {
+        JoinMethod::NestedLoop
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AccessType {
     All,
@@ -369,6 +390,13 @@ mod tests {
         let row = explain_query_statement(&stmts[0], &indexes, 10_000).unwrap();
         assert_eq!(row.access_type, AccessType::Ref);
         assert_eq!(row.key.as_deref(), Some("idx_k"));
+    }
+
+    #[test]
+    fn hash_join_when_nested_loop_cost_is_worse() {
+        assert_eq!(choose_join_method(20, 20), JoinMethod::Hash);
+        assert_eq!(choose_join_method(2, 2), JoinMethod::NestedLoop);
+        assert_eq!(choose_join_method(0, 1000), JoinMethod::NestedLoop);
     }
 
     #[test]

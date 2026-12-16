@@ -18,6 +18,7 @@ mod generated_column;
 mod group_replication;
 mod info_schema;
 mod invisible_column;
+mod join_hash;
 mod multi_table_dml;
 mod partition_range;
 mod privileges;
@@ -1999,8 +2000,14 @@ fn execute_join_select<E: StorageEngine>(
 
     let left_rows = engine.scan(&left.table_name)?;
     let right_rows = engine.scan(&right.table_name)?;
-    let (table_columns, mut rows) =
-        nested_loop_join(kind, &left, left_rows, &right, right_rows, &key)?;
+    let use_hash = kind == JoinKind::Inner
+        && rusql_planner::choose_join_method(left_rows.len() as u64, right_rows.len() as u64)
+            == rusql_planner::JoinMethod::Hash;
+    let (table_columns, mut rows) = if use_hash {
+        join_hash::hash_inner_join(&left, left_rows, &right, right_rows, &key)?
+    } else {
+        nested_loop_join(kind, &left, left_rows, &right, right_rows, &key)?
+    };
 
     if let Some(filter) = parse_where_with_subqueries(select.selection.as_ref())? {
         rows = filter_inline_rows(engine, session, rows, &table_columns, &filter, &[], None)?;
