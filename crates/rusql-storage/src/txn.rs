@@ -580,6 +580,24 @@ impl StorageEngine for OverlayEngine<'_> {
         self.txn.overlay.set_auto_increment(table, next)
     }
 
+    fn store_table_stats(
+        &mut self,
+        table: &str,
+        stats: rusql_core::TableStats,
+    ) -> Result<(), StorageError> {
+        self.ensure_table(table)?;
+        self.push_pending(WalRecord::from_set_table_stats(table, &stats));
+        self.txn.overlay.store_table_stats(table, stats)
+    }
+
+    fn table_meta(&self, table: &str) -> Option<TableMeta> {
+        if self.txn.touched.contains(table) {
+            self.txn.overlay.table_meta(table)
+        } else {
+            self.base.table_meta(table)
+        }
+    }
+
     fn drop_column(
         &mut self,
         table: &str,

@@ -1087,6 +1087,22 @@ EXPLAIN SELECT * FROM t WHERE id = 1;
 
 Plain text `EXPLAIN` is unchanged. `EXPLAIN ANALYZE` / `VERBOSE` / `QUERY PLAN` error. Not `cost_info`, nested joins in JSON, or `EXPLAIN FOR CONNECTION`. mysql-diff suite `explain_json` uses `compare_output: false`.
 
+### ANALYZE TABLE histogram (M204)
+
+`ANALYZE TABLE t` scans the table and stores a row count plus a small numeric histogram (at most eight buckets on up to four integer columns) on the catalog row. It returns `Table`, `Op`, `Msg_type`, `Msg_text` with `Msg_text = OK`.
+
+```sql
+ANALYZE TABLE t;
+EXPLAIN SELECT * FROM t WHERE n BETWEEN 1 AND 50;
+```
+
+`EXPLAIN` of `column BETWEEN low AND high` uses that histogram when the column is indexed. If the overlapping buckets cover more than half the rows, the plan is `type=ALL` (a scan). A range outside the histogram stays `type=range` on the index. These buckets are a rusql subset. They are not MySQL's histogram encoding, and rusql does not write InnoDB `rec_per_key`.
+
+```bash
+cargo test -p rusql-planner histogram
+cargo test -p rusql-executor analyze_table
+```
+
 ```bash
 cargo test -p rusql-executor explain_json
 cargo test -p rusql-server explain_json

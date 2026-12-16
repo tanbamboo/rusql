@@ -46,7 +46,18 @@ pub fn explain_simple_select(
     indexes: &[IndexInfo],
     row_count: u64,
 ) -> ExplainPlanRow {
-    let (access_type, key, estimated_rows) = choose_access(selection, indexes, row_count.max(1));
+    explain_simple_select_with_stats(table, selection, indexes, row_count, None)
+}
+
+pub fn explain_simple_select_with_stats(
+    table: &str,
+    selection: Option<&Expr>,
+    indexes: &[IndexInfo],
+    row_count: u64,
+    stats: Option<&rusql_core::TableStats>,
+) -> ExplainPlanRow {
+    let (access_type, key, estimated_rows) =
+        choose_access(selection, indexes, row_count.max(1), stats);
     ExplainPlanRow {
         id: 1,
         select_type: "SIMPLE".into(),
@@ -62,6 +73,7 @@ fn choose_access(
     selection: Option<&Expr>,
     indexes: &[IndexInfo],
     row_count: u64,
+    stats: Option<&rusql_core::TableStats>,
 ) -> (AccessType, Option<String>, u64) {
     let Some(expr) = selection else {
         return (AccessType::All, None, row_count);
@@ -80,13 +92,32 @@ fn choose_access(
             return (access, Some(idx.name.clone()), 1);
         }
     }
-    if let Some((column, _low, _high)) = parse_between(expr) {
+    if let Some((column, low, high)) = parse_between(expr) {
         if let Some(idx) = find_index_by_leading_column(indexes, &column) {
+            if let Some(est) = histogram_between_rows(stats, &column, &low, &high) {
+                let est = est.max(1);
+                if est.saturating_mul(2) > row_count {
+                    return (AccessType::All, None, row_count);
+                }
+                return (AccessType::Range, Some(idx.name.clone()), est);
+            }
             let est = (row_count / 10).max(1);
             return (AccessType::Range, Some(idx.name.clone()), est);
         }
     }
     (AccessType::All, None, row_count)
+}
+
+fn histogram_between_rows(
+    stats: Option<&rusql_core::TableStats>,
+    column: &str,
+    low: &str,
+    high: &str,
+) -> Option<u64> {
+    let stats = stats?;
+    let low: i64 = low.parse().ok()?;
+    let high: i64 = high.parse().ok()?;
+    stats.between_row_estimate(column, low, high)
 }
 
 fn find_best_index<'a>(indexes: &'a [IndexInfo], eq: &[(String, String)]) -> Option<&'a IndexInfo> {
@@ -206,6 +237,15 @@ pub fn explain_query_statement(
     indexes: &[IndexInfo],
     row_count: u64,
 ) -> Option<ExplainPlanRow> {
+    explain_query_statement_with_stats(statement, indexes, row_count, None)
+}
+
+pub fn explain_query_statement_with_stats(
+    statement: &sqlparser::ast::Statement,
+    indexes: &[IndexInfo],
+    row_count: u64,
+    stats: Option<&rusql_core::TableStats>,
+) -> Option<ExplainPlanRow> {
     let inner = match statement {
         sqlparser::ast::Statement::Explain { statement, .. } => statement.as_ref(),
         other => other,
@@ -217,11 +257,12 @@ pub fn explain_query_statement(
         return None;
     };
     let table = table_name_from_select(select)?;
-    Some(explain_simple_select(
+    Some(explain_simple_select_with_stats(
         &table,
         select.selection.as_ref(),
         indexes,
         row_count,
+        stats,
     ))
 }
 
@@ -328,5 +369,44 @@ mod tests {
         let row = explain_query_statement(&stmts[0], &indexes, 10_000).unwrap();
         assert_eq!(row.access_type, AccessType::Ref);
         assert_eq!(row.key.as_deref(), Some("idx_k"));
+    }
+
+    #[test]
+    fn histogram_picks_scan_when_range_covers_most_rows() {
+        use rusql_core::{ColumnHistogram, HistogramBucket, TableStats};
+        let stats = TableStats {
+            row_count: 10,
+            histograms: vec![ColumnHistogram {
+                column: "n".into(),
+                buckets: vec![
+                    HistogramBucket {
+                        lo: 1,
+                        hi: 1,
+                        count: 9,
+                    },
+                    HistogramBucket {
+                        lo: 50,
+                        hi: 50,
+                        count: 1,
+                    },
+                ],
+            }],
+        };
+        let indexes = vec![IndexInfo {
+            name: "idx_n".into(),
+            columns: vec!["n".into()],
+        }];
+        let wide = parse("SELECT * FROM t WHERE n BETWEEN 1 AND 50").unwrap();
+        let wide_row =
+            explain_query_statement_with_stats(&wide[0], &indexes, 10, Some(&stats)).unwrap();
+        assert_eq!(wide_row.access_type, AccessType::All);
+        assert!(wide_row.key.is_none());
+
+        let narrow = parse("SELECT * FROM t WHERE n BETWEEN 100 AND 101").unwrap();
+        let narrow_row =
+            explain_query_statement_with_stats(&narrow[0], &indexes, 10, Some(&stats)).unwrap();
+        assert_eq!(narrow_row.access_type, AccessType::Range);
+        assert_eq!(narrow_row.key.as_deref(), Some("idx_n"));
+        assert_eq!(narrow_row.rows, 1);
     }
 }

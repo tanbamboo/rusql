@@ -3,7 +3,8 @@
 mod access;
 
 pub use access::{
-    explain_query_statement, explain_simple_select, AccessType, ExplainPlanRow, IndexInfo,
+    explain_query_statement, explain_query_statement_with_stats, explain_simple_select,
+    explain_simple_select_with_stats, AccessType, ExplainPlanRow, IndexInfo,
 };
 
 use rusql_core::Session;

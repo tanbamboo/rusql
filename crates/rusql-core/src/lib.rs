@@ -257,6 +257,57 @@ impl RangePartitionMeta {
     }
 }
 
+/// One inclusive numeric range and how many sampled values fell in it.
+///
+/// This is a small rusql subset, not MySQL's histogram bucket encoding.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistogramBucket {
+    pub lo: i64,
+    pub hi: i64,
+    pub count: u64,
+}
+
+/// Histogram for one column. At most a handful of buckets.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ColumnHistogram {
+    pub column: String,
+    pub buckets: Vec<HistogramBucket>,
+}
+
+/// Row count and optional numeric histograms written by `ANALYZE TABLE`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct TableStats {
+    pub row_count: u64,
+    #[serde(default)]
+    pub histograms: Vec<ColumnHistogram>,
+}
+
+impl TableStats {
+    /// Rows whose buckets overlap `[low, high]`.
+    ///
+    /// A bucket that only partly overlaps is counted in full. `None` means this
+    /// column has no histogram. Not MySQL's selectivity formula.
+    pub fn between_row_estimate(&self, column: &str, low: i64, high: i64) -> Option<u64> {
+        let hist = self
+            .histograms
+            .iter()
+            .find(|h| h.column.eq_ignore_ascii_case(column))?;
+        let (low, high) = if low <= high {
+            (low, high)
+        } else {
+            (high, low)
+        };
+        let mut rows = 0u64;
+        for bucket in &hist.buckets {
+            if bucket.hi < low || bucket.lo > high {
+                continue;
+            }
+            rows = rows.saturating_add(bucket.count);
+        }
+        Some(rows)
+    }
+}
+
 /// Table metadata.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TableMeta {
@@ -273,6 +324,9 @@ pub struct TableMeta {
     pub check_constraints: Vec<CheckConstraintMeta>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range_partition: Option<RangePartitionMeta>,
+    /// `ANALYZE TABLE` row count and a small numeric histogram (M204).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table_stats: Option<TableStats>,
 }
 
 impl Default for TableMeta {
@@ -285,6 +339,7 @@ impl Default for TableMeta {
             foreign_keys: Vec::new(),
             check_constraints: Vec::new(),
             range_partition: None,
+            table_stats: None,
         }
     }
 }
