@@ -844,6 +844,15 @@ cargo test -p rusql-planner hash_join
 cargo test -p rusql-executor hash_join
 ```
 
+### 临时表（M206）
+
+`CREATE TEMPORARY TABLE mem (id INT) ENGINE=MEMORY` 只对创建它的那条连接可见。`INSERT` 和 `SELECT` 用的是这张私有表。另一条连接看不到 `mem`。客户端断开后，这张表消失。`ENGINE=InnoDB`（或不写 `ENGINE`）仍是默认，`SHOW CREATE TABLE` 打印 `ENGINE=InnoDB`。`ENGINE=foo` 是 errno **1286**。`SHOW TABLE STATUS` 的 Engine 列是同一个名字。rusql 不实现 MyISAM，也不写 `.ibd` 文件。在已经打开的事务里创建临时表不在这一片里；请用自动提交。
+
+```bash
+cargo test -p rusql-executor temp_engine
+cargo test -p rusql-server temp_engine
+```
+
 ### INSERT … SET（M143）
 
 ```sql

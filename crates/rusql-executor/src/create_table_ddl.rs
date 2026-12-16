@@ -133,6 +133,8 @@ fn table_meta_from_like(
         check_constraints: source.check_constraints.clone(),
         range_partition: None,
         table_stats: None,
+        engine_name: None,
+        temporary: false,
     })
 }
 
@@ -178,6 +180,8 @@ fn ctas_meta_inferred(
         check_constraints: Vec::new(),
         range_partition: None,
         table_stats: None,
+        engine_name: None,
+        temporary: false,
     })
 }
 
