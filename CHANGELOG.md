@@ -13,6 +13,7 @@ User-friendly summaries and verification steps: [docs/en/release-notes.md](docs/
 - `INSTALL PLUGIN` and `UNINSTALL PLUGIN` return errno **1064** and do not load a library. `SELECT * FROM mysql.plugin` stays errno **1146**. No `dlopen` (Fixes #355).
 - `WINDOW w AS (...)` can be reused as `OVER w`. A numeric `RANGE BETWEEN n PRECEDING AND CURRENT ROW` follows the order key. `GROUPS`, `EXCLUDE`, and string `RANGE` stay unsupported (Fixes #356).
 - `ANALYZE TABLE t` stores a row count and a small numeric histogram (at most 8 buckets on integer columns). `EXPLAIN` uses that histogram for `BETWEEN`: a range that covers most rows is a scan, and a range that covers none stays an index range. This is not MySQL's histogram bucket format (Fixes #357).
+- A two-table `INNER JOIN` uses a hash join when the nested-loop comparison count is worse than a build plus a probe. `EXPLAIN` then says `Using hash join`. Result rows stay in nested-loop order. No grace-hash spill (Fixes #358).
 
 ### Fixed
 

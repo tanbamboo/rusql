@@ -1103,6 +1103,15 @@ cargo test -p rusql-planner histogram
 cargo test -p rusql-executor analyze_table
 ```
 
+### Hash join (M205)
+
+A two-table `INNER JOIN` uses a hash join when `left_rows * right_rows` is worse than building a hash table and probing it (`left_rows + right_rows`, plus a small margin). `EXPLAIN` puts `Using hash join` in `Extra`. The result rows stay in nested-loop order: left-row order, and matching right rows in scan order. Smaller joins stay nested loop. `LEFT` / `RIGHT` / `FULL` joins stay nested loop. There is no grace-hash spill and no isolation change.
+
+```bash
+cargo test -p rusql-planner hash_join
+cargo test -p rusql-executor hash_join
+```
+
 ```bash
 cargo test -p rusql-executor explain_json
 cargo test -p rusql-server explain_json

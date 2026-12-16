@@ -835,6 +835,15 @@ cargo test -p rusql-planner histogram
 cargo test -p rusql-executor analyze_table
 ```
 
+### 哈希连接（M205）
+
+两表 `INNER JOIN` 在 `左行数 * 右行数` 比建哈希表再探测（`左行数 + 右行数`，再加一点余量）更差时使用哈希连接。`EXPLAIN` 的 `Extra` 列写 `Using hash join`。结果行顺序与嵌套循环相同：先按左表行序，匹配的右表行按扫描顺序。较小的连接仍走嵌套循环。`LEFT` / `RIGHT` / `FULL` 仍走嵌套循环。没有 grace-hash 落盘，也不改变隔离级别。
+
+```bash
+cargo test -p rusql-planner hash_join
+cargo test -p rusql-executor hash_join
+```
+
 ### INSERT … SET（M143）
 
 ```sql
