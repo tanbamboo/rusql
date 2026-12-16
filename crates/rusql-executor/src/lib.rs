@@ -2,6 +2,7 @@
 
 mod aggregate;
 mod alter_index;
+mod analyze;
 mod check_constraint;
 mod clone;
 mod create_table_ddl;
@@ -1403,6 +1404,9 @@ fn execute_one<E: StorageEngine>(
             ..
         } => execute_text_execute(engine, session, privileges, name, parameters, using),
         Statement::Deallocate { name, .. } => execute_text_deallocate(session, name),
+        Statement::Analyze { table_name, .. } => {
+            analyze::execute_analyze(engine, session, table_name)
+        }
         Statement::Truncate {
             table_names,
             partitions,
@@ -2071,6 +2075,7 @@ pub(crate) fn table_meta_from_create(
         foreign_keys,
         check_constraints,
         range_partition: None,
+        table_stats: None,
     })
 }
 

@@ -372,6 +372,7 @@ mod tests {
             foreign_keys: vec![],
             check_constraints: vec![],
             range_partition: None,
+            table_stats: None,
         };
         let child = TableMeta {
             name: "child".into(),
@@ -392,6 +393,7 @@ mod tests {
                 on_update: "RESTRICT".into(),
             }],
             check_constraints: vec![],
+            table_stats: None,
         };
         eng.create_table(parent.clone()).unwrap();
         eng.create_table(child.clone()).unwrap();

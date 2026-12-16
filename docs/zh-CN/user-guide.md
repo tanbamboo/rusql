@@ -819,6 +819,22 @@ cargo test -p rusql-executor explain_json
 cargo test -p rusql-server explain_json
 ```
 
+### ANALYZE TABLE 直方图（M204）
+
+`ANALYZE TABLE t` 扫描表，在目录行上保存行数和一小段数值直方图（最多四个整数列，每列最多八个桶）。返回列是 `Table`、`Op`、`Msg_type`、`Msg_text`，其中 `Msg_text` 为 `OK`。
+
+```sql
+ANALYZE TABLE t;
+EXPLAIN SELECT * FROM t WHERE n BETWEEN 1 AND 50;
+```
+
+索引列上的 `column BETWEEN low AND high`，`EXPLAIN` 会使用这份直方图。重叠桶覆盖的行数超过一半时，计划是 `type=ALL`（全表扫描）。落在直方图之外的范围仍是索引上的 `type=range`。这些桶是 rusql 的子集，不是 MySQL 的直方图编码，也不会写 InnoDB 的 `rec_per_key`。
+
+```bash
+cargo test -p rusql-planner histogram
+cargo test -p rusql-executor analyze_table
+```
+
 ### INSERT … SET（M143）
 
 ```sql

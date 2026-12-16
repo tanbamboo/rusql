@@ -1,7 +1,9 @@
 //! EXPLAIN SELECT plan output (M49).
 
 use rusql_core::table_storage_key;
-use rusql_planner::{explain_query_statement, ExplainPlanRow, IndexInfo};
+use rusql_planner::{
+    explain_query_statement, explain_query_statement_with_stats, ExplainPlanRow, IndexInfo,
+};
 use rusql_storage::StorageEngine;
 
 use crate::{ExecError, QueryResult, Session};
@@ -51,8 +53,12 @@ fn resolve_explain_plan<E: StorageEngine>(
         table_meta,
         selection.as_ref(),
     );
-    let mut plan = explain_query_statement(statement, &indexes, row_count)
-        .ok_or_else(|| ExecError::Message("EXPLAIN supports SELECT queries only".into()))?;
+    let stats = engine
+        .table_meta(&table_key)
+        .and_then(|meta| meta.table_stats);
+    let mut plan =
+        explain_query_statement_with_stats(statement, &indexes, row_count, stats.as_ref())
+            .ok_or_else(|| ExecError::Message("EXPLAIN supports SELECT queries only".into()))?;
     plan.extra = crate::partition_range::explain_partition_extra(table_meta, selection.as_ref());
     Ok(plan)
 }

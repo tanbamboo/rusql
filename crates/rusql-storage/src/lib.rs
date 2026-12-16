@@ -19,8 +19,8 @@ use composite_key::{encode_index_key, leading_between_bounds, prefix_range_bound
 use fulltext::matching_row_ids;
 
 use rusql_core::{
-    table_storage_key, DatabaseMeta, IndexMeta, TableMeta, DEFAULT_CHARSET, DEFAULT_COLLATION,
-    DEFAULT_SCHEMA,
+    table_storage_key, DatabaseMeta, IndexMeta, TableMeta, TableStats, DEFAULT_CHARSET,
+    DEFAULT_COLLATION, DEFAULT_SCHEMA,
 };
 use std::collections::{BTreeMap, HashMap};
 
@@ -162,6 +162,18 @@ pub trait StorageEngine: Send + Sync {
     ) -> Result<(), StorageError>;
     /// Update next AUTO_INCREMENT counter for a table.
     fn set_auto_increment(&mut self, table: &str, next: u64) -> Result<(), StorageError>;
+    /// Store `ANALYZE TABLE` stats on the catalog row (M204).
+    fn store_table_stats(&mut self, table: &str, stats: TableStats) -> Result<(), StorageError> {
+        let _ = (table, stats);
+        Err(StorageError::Message(
+            "table stats are not stored by this engine".into(),
+        ))
+    }
+    /// Catalog row for `table`, including stats when this engine keeps them.
+    fn table_meta(&self, table: &str) -> Option<TableMeta> {
+        let _ = table;
+        None
+    }
     fn drop_column(
         &mut self,
         table: &str,
@@ -1217,6 +1229,19 @@ impl StorageEngine for HeapEngine {
             .ok_or_else(|| StorageError::table_not_found(table))?;
         meta.auto_increment_next = Some(next);
         Ok(())
+    }
+
+    fn store_table_stats(&mut self, table: &str, stats: TableStats) -> Result<(), StorageError> {
+        let meta = self
+            .meta
+            .get_mut(table)
+            .ok_or_else(|| StorageError::table_not_found(table))?;
+        meta.table_stats = Some(stats);
+        Ok(())
+    }
+
+    fn table_meta(&self, table: &str) -> Option<TableMeta> {
+        self.meta.get(table).cloned()
     }
 
     fn drop_column(

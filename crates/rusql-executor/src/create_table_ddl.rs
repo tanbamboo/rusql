@@ -132,6 +132,7 @@ fn table_meta_from_like(
         foreign_keys: Vec::new(),
         check_constraints: source.check_constraints.clone(),
         range_partition: None,
+        table_stats: None,
     })
 }
 
@@ -176,6 +177,7 @@ fn ctas_meta_inferred(
         foreign_keys: Vec::new(),
         check_constraints: Vec::new(),
         range_partition: None,
+        table_stats: None,
     })
 }
 
