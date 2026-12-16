@@ -800,6 +800,10 @@ pub mod messages {
         tr("sql.udf_soname_not_supported")
     }
 
+    pub fn sql_plugin_not_supported() -> String {
+        tr("sql.plugin_not_supported")
+    }
+
     pub fn sql_unknown_storage_engine(name: &str) -> String {
         tr("sql.unknown_storage_engine").replace("%{name}", name)
     }

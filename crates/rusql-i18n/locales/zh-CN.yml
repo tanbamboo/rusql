@@ -187,6 +187,7 @@ sql:
   clone_dest_not_empty: "Clone 目标目录已存在且不为空"
   clone_os_error: "Clone 操作系统错误：%{detail}"
   udf_soname_not_supported: "不支持 CREATE FUNCTION … SONAME（原生 UDF 共享库）；不会加载"
+  plugin_not_supported: "不支持 INSTALL PLUGIN 和 UNINSTALL PLUGIN；rusql 不会加载插件"
 
 programs:
   procedure_exists: "存储过程 %{name} 已存在"

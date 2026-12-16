@@ -259,6 +259,18 @@ Native UDF shared libraries are **out of scope** (security). `CREATE FUNCTION â€
 cargo test -p rusql-sql udf_soname_rejected
 ```
 
+### Plugin loader (M202)
+
+`INSTALL PLUGIN` and `UNINSTALL PLUGIN` are a documented parser reject (errno **1064**). rusql does not `dlopen` the named library and does not create `mysql.plugin`. `SELECT * FROM mysql.plugin` stays errno **1146**. ADR: [adr-m202-plugin-loader.md](architecture/adr-m202-plugin-loader.md). This does not complete MySQL 8.0 compatibility.
+
+```bash
+cargo test -p rusql-executor install_plugin
+```
+
+```sql
+INSTALL PLUGIN auth_test SONAME 'auth_test.so';
+```
+
 ### `performance_schema` (M189)
 
 These virtual tables answer `SELECT` (including `SELECT *`) with zero or more rows. They are not errno **1146**. Instruments stay off, and nothing is written to the WAL. `SHOW DATABASES` lists `performance_schema`, and `USE performance_schema` succeeds. The schema is empty: these names are virtual tables, not stored tables.

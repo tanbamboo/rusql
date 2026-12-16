@@ -10,6 +10,7 @@ User-friendly summaries and verification steps: [docs/en/release-notes.md](docs/
 ### Added
 
 - **Docs** — MariaDB 10.11 `mariadb-test` slice against rusql: 0 of 30 passed. Eleven cases stop because the MariaDB client does not set `CLIENT_DEPRECATE_EOF` and rusql omits the metadata EOF; nineteen stop on a SQL error before any `.result` comparison. `mariadb-test-run --extern` aborts on `SHOW VARIABLES`. This does not replace `mysql-diff` and does not complete MySQL 8.0. [en](docs/en/reports/mariadb-test-rusql-2026-12-16.md) · [zh-CN](docs/zh-CN/reports/mariadb-test-rusql-2026-12-16.md).
+- `INSTALL PLUGIN` and `UNINSTALL PLUGIN` return errno **1064** and do not load a library. `SELECT * FROM mysql.plugin` stays errno **1146**. No `dlopen` (Fixes #355).
 
 ### Fixed
 

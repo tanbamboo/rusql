@@ -16,6 +16,7 @@ mod insert_set;
 mod invisible;
 mod lock_in_share_mode;
 mod partition_range;
+mod plugin;
 mod prepare;
 mod rename_table_multi;
 mod replica_control;
@@ -107,6 +108,7 @@ pub use flush::{try_parse_flush, FlushStatement};
 pub use group_replication::{try_parse_group_replication, GroupReplicationStatement};
 pub use invisible::{take_create_index_invisible, INVISIBLE_COMMENT_MARKER};
 pub use partition_range::{take_pending_range_partition, PendingRangePartition};
+pub use plugin::try_reject_plugin;
 pub use rename_table_multi::take_pending_rename_table_pairs;
 pub use replica_control::{
     try_parse_replica_control, ChangeMasterOptions, ReplicaControlStatement,
@@ -273,6 +275,9 @@ fn number_after(text: &str, tag: &str) -> Option<u32> {
 /// Parse a SQL string into AST statements (MySQL dialect).
 pub fn parse(sql: &str) -> Result<Vec<Statement>, SqlError> {
     fulltext::reset_create_index_fulltext();
+    if let Some(err) = try_reject_plugin(sql) {
+        return Err(err);
+    }
     if let Some(err) = try_reject_udf_soname(sql) {
         return Err(err);
     }
@@ -362,6 +367,9 @@ pub fn parse(sql: &str) -> Result<Vec<Statement>, SqlError> {
 
 /// Parse SQL for a connected session (`SHOW GRANTS` / `SHOW CREATE USER` without a name).
 pub fn parse_for_session(sql: &str, user: &str, host: &str) -> Result<Vec<Statement>, SqlError> {
+    if let Some(err) = try_reject_plugin(sql) {
+        return Err(err);
+    }
     if let Some(err) = try_reject_udf_soname(sql) {
         return Err(err);
     }
