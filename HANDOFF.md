@@ -2,9 +2,9 @@
 
 | Field | Value |
 |-------|-------|
-| Last updated | 2026-12-15 |
-| Branch | `cursor/checklist-remaining-gaps-b752` |
-| Next step | Follow-up on `v0.1.0-rc2` (no new tag). Fundamental suite vs MySQL 8.0.46: 94 match, 4 difference, 0 gap. Report: [fundamental-protocol-suite-2026-12-15-rc2-followup.md](docs/en/reports/fundamental-protocol-suite-2026-12-15-rc2-followup.md). The rc2 report stays the previous record (89 / 6 / 3). Remaining differences: `VERSION()` `8.0.33-rusql`, `USER()` host and `CONNECTION_ID()`, errno 1064 parser text, and `SHOW DATABASES` extra `rusql` row. `NOW()` matched this run and can still differ by one second. GitHub issue close/comment is HTTP 403 (`issues=write` is not granted). Product queue is still M202–M210. Ultimate MySQL 8.0 goal is **not** complete. |
+| Last updated | 2026-12-16 |
+| Branch | `cursor/v0.1.0-rc3-b752` |
+| Next step | Tag `v0.1.0-rc3` after CI is green. Fundamental suite vs MySQL 8.0.46: 94 match, 4 difference, 0 gap. Report: [fundamental-protocol-suite-2026-12-16-rc3.md](docs/en/reports/fundamental-protocol-suite-2026-12-16-rc3.md). `rusql-server --version` prints `0.1.0-rc3`. `VERSION()` stays `8.0.33-rusql`. Remaining differences: `VERSION()`, `USER()` host and `CONNECTION_ID()`, errno 1064 parser text, and `SHOW DATABASES` extra `rusql` row. `NOW()` matched this run and can still differ by one second. Earlier records stay at the rc2 and rc2-followup reports. Product queue is still M202–M210. Ultimate MySQL 8.0 goal is **not** complete. |
 
 ## Ultimate goal
 

@@ -7,7 +7,9 @@ User-friendly summaries and verification steps: [docs/en/release-notes.md](docs/
 
 ## [Unreleased]
 
-Follow-up on `0.1.0-rc2`. No new tag. `VERSION()` stays `8.0.33-rusql`.
+## [0.1.0-rc3] - 2026-12-16
+
+Test prerelease. Not a MySQL 8.0 drop-in. `rusql-server --version` prints `0.1.0-rc3`. `VERSION()` stays `8.0.33-rusql`.
 
 ### Fixed
 
@@ -18,7 +20,7 @@ Follow-up on `0.1.0-rc2`. No new tag. `VERSION()` stays `8.0.33-rusql`.
 
 ### Changed
 
-- Fundamental checklist follow-up: [fundamental-protocol-suite-2026-12-15-rc2-followup.md](docs/en/reports/fundamental-protocol-suite-2026-12-15-rc2-followup.md) (94 match, 4 difference, 0 gap against MySQL 8.0.46). The rc2 report stays the previous record (89 / 6 / 3). `NOW()` matched on this run and can still differ by one second. `SHOW DATABASES` still differs by the extra `rusql` row.
+- Workspace version is `0.1.0-rc3`. The fundamental checklist on this tag is [fundamental-protocol-suite-2026-12-16-rc3.md](docs/en/reports/fundamental-protocol-suite-2026-12-16-rc3.md) (94 match, 4 difference, 0 gap against MySQL 8.0.46). The follow-up recorded before this tag stays at [fundamental-protocol-suite-2026-12-15-rc2-followup.md](docs/en/reports/fundamental-protocol-suite-2026-12-15-rc2-followup.md) (94 / 4 / 0). The rc2 tag report stays at [fundamental-protocol-suite-2026-12-15-rc2.md](docs/en/reports/fundamental-protocol-suite-2026-12-15-rc2.md) (89 / 6 / 3). `NOW()` matched on this run and can still differ by one second. `SHOW DATABASES` still differs by the extra `rusql` row.
 
 ## [0.1.0-rc2] - 2026-12-15
 
@@ -280,6 +282,7 @@ Milestone batch through M9 on `main` (pre-semver tagging; version tracks first p
 
 - Issue loop and PR template require user-guide updates per milestone.
 
-[Unreleased]: https://github.com/tanbamboo/rusql/compare/v0.1.0-rc2...HEAD
+[Unreleased]: https://github.com/tanbamboo/rusql/compare/v0.1.0-rc3...HEAD
+[0.1.0-rc3]: https://github.com/tanbamboo/rusql/compare/v0.1.0-rc2...v0.1.0-rc3
 [0.1.0-rc2]: https://github.com/tanbamboo/rusql/compare/v0.1.0...v0.1.0-rc2
 [0.1.0]: https://github.com/tanbamboo/rusql/releases/tag/v0.1.0

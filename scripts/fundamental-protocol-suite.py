@@ -22,8 +22,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CASES_PATH = ROOT / "tests" / "end-user" / "fundamental.json"
 JSON_OUT = ROOT / "tests" / "end-user" / "fundamental-results.json"
-EN_OUT = ROOT / "docs" / "en" / "reports" / "fundamental-protocol-suite-2026-12-15-rc2-followup.md"
-ZH_OUT = ROOT / "docs" / "zh-CN" / "reports" / "fundamental-protocol-suite-2026-12-15-rc2-followup.md"
+EN_OUT = ROOT / "docs" / "en" / "reports" / "fundamental-protocol-suite-2026-12-16-rc3.md"
+ZH_OUT = ROOT / "docs" / "zh-CN" / "reports" / "fundamental-protocol-suite-2026-12-16-rc3.md"
 RUSQL = ROOT / "target" / "release" / "rusql-server"
 MYSQL_PORT = 3326
 RUSQL_PORT = 3325
@@ -343,13 +343,13 @@ def render(cases: list[dict], meta: dict, lang: str) -> str:
     title_key = "en" if lang == "en" else "zh"
     if lang == "en":
         lines = [
-            "# Fundamental MySQL protocol checklist — 2026-12-15 rc2 follow-up",
+            "# Fundamental MySQL protocol checklist — 2026-12-16 rc3",
             "",
             "**Audience:** someone comparing rusql with MySQL by sending ordinary SQL through the official `mysql` client.",
             "",
-            "**简体中文:** [fundamental-protocol-suite-2026-12-15-rc2-followup.md](../../zh-CN/reports/fundamental-protocol-suite-2026-12-15-rc2-followup.md)",
+            "**简体中文:** [fundamental-protocol-suite-2026-12-16-rc3.md](../../zh-CN/reports/fundamental-protocol-suite-2026-12-16-rc3.md)",
             "",
-            "This follow-up is still `v0.1.0-rc2` (no new tag). The rc2 rerun is [fundamental-protocol-suite-2026-12-15-rc2.md](fundamental-protocol-suite-2026-12-15-rc2.md). The first run is [fundamental-protocol-suite-2026-12-15.md](fundamental-protocol-suite-2026-12-15.md).",
+            "This is the `v0.1.0-rc3` run. `rusql-server --version` prints `0.1.0-rc3`. `SELECT VERSION()` stays `8.0.33-rusql`. Earlier records stay at [fundamental-protocol-suite-2026-12-15-rc2-followup.md](fundamental-protocol-suite-2026-12-15-rc2-followup.md), [fundamental-protocol-suite-2026-12-15-rc2.md](fundamental-protocol-suite-2026-12-15-rc2.md), and [fundamental-protocol-suite-2026-12-15.md](fundamental-protocol-suite-2026-12-15.md).",
             "",
             "This checklist is independent of rusql's `mysql-diff` fixture. It is one session per server: each statement runs on the same connection as the statements above it, which is how a person or a migration script uses MySQL. Every case below shows both responses.",
             "",
@@ -372,13 +372,13 @@ def render(cases: list[dict], meta: dict, lang: str) -> str:
         ]
     else:
         lines = [
-            "# 基础 MySQL 协议清单 — 2026-12-15 rc2 后续",
+            "# 基础 MySQL 协议清单 — 2026-12-16 rc3",
             "",
             "**读者：** 用官方 `mysql` 客户端发送普通 SQL，把 rusql 和 MySQL 放在一起看的人。",
             "",
-            "**English:** [fundamental-protocol-suite-2026-12-15-rc2-followup.md](../../en/reports/fundamental-protocol-suite-2026-12-15-rc2-followup.md)",
+            "**English:** [fundamental-protocol-suite-2026-12-16-rc3.md](../../en/reports/fundamental-protocol-suite-2026-12-16-rc3.md)",
             "",
-            "这次后续仍是 `v0.1.0-rc2`（没有新标签）。rc2 复测见 [fundamental-protocol-suite-2026-12-15-rc2.md](fundamental-protocol-suite-2026-12-15-rc2.md)。第一次结果见 [fundamental-protocol-suite-2026-12-15.md](fundamental-protocol-suite-2026-12-15.md)。",
+            "这是 `v0.1.0-rc3` 的结果。`rusql-server --version` 打印 `0.1.0-rc3`。`SELECT VERSION()` 仍是 `8.0.33-rusql`。先前记录仍在 [fundamental-protocol-suite-2026-12-15-rc2-followup.md](fundamental-protocol-suite-2026-12-15-rc2-followup.md)、[fundamental-protocol-suite-2026-12-15-rc2.md](fundamental-protocol-suite-2026-12-15-rc2.md) 和 [fundamental-protocol-suite-2026-12-15.md](fundamental-protocol-suite-2026-12-15.md)。",
             "",
             "这份清单独立于 rusql 的 `mysql-diff` 夹具。每台服务器一条会话：每条语句都在前面那些语句的同一条连接上执行，这是人和迁移脚本使用 MySQL 的方式。下面每个用例都给出两边的响应。",
             "",
