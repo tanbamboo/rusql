@@ -9,6 +9,7 @@ alwaysApply: true
 
 - Drive progress toward MySQL 8.0 compatibility **without asking the user whether to continue**
 - Keep `main` deliverable: every merge must pass CI, update user-facing docs, and document how to test new features
+- Do not commit a feature or a bugfix on `main`. Use an independent branch, open a pull request, and merge that pull request into `main`. See [clean-main.mdc](clean-main.mdc)
 - Prefer small PRs that merge quickly over long-lived branches
 
 ## Session start (in order)

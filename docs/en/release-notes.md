@@ -16,6 +16,12 @@ What landed on `main` and how to verify it. For day-to-day usage see [user-guide
 ./rusql-server --port 3307 --data-dir ./rusql-data
 ```
 
+**Also**: A feature or a bugfix reaches `main` only through its own pull request. A user bug is logged in `docs/user_feedback/bugs.md` with a structured proposal in `docs/sbfp_logs.md`. A feature request is logged in `docs/user_feedback/feats.md` and `docs/sip_logs.md`; the product specification and related ADRs are updated before the code. Feedback that is not in English is stored as the original text plus an English translation. Workflow: [user-feedback.md](workflows/user-feedback.md).
+
+```bash
+node scripts/harness-validate.mjs
+```
+
 ## Latest: test prerelease 0.1.0-rc4 (2026-12-16)
 
 **What**: A developer-preview test tag, not a drop-in. `rusql-server --version` prints `0.1.0-rc4`. `SELECT VERSION()` stays `8.0.33-rusql`. rc3 is the previous tag. Issues [#362](https://github.com/tanbamboo/rusql/issues/362) (M209) and [#363](https://github.com/tanbamboo/rusql/issues/363) (M210) stay open, so this is not a MySQL 8.0 drop-in.

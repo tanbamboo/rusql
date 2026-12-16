@@ -1,0 +1,18 @@
+---
+description: Record a feature request, write a structured improvement proposal, update the spec and ADRs, then ship a pull request
+alwaysApply: true
+---
+
+# User-requested features
+
+When a person requests a new feature, apply [feedback-language.mdc](feedback-language.mdc) first, then follow [docs/en/workflows/user-feedback.md](../../docs/en/workflows/user-feedback.md).
+
+1. Append the raw request to `docs/user_feedback/feats.md`. The heading is an Asia/Shanghai timestamp, `YYYY-MM-DDTHH:MM:SS+08:00`.
+2. Analyze the request and append a structured improvement proposal to `docs/sip_logs.md`. The id is `SIP-YYYYMMDD-NNN`.
+3. Update the product specification and the related ADRs named in that proposal.
+4. Implement the feature on an independent branch. The raw entry, the proposal, and those doc edits are on the branch before the code change.
+5. Open a pull request into `main` and merge it after the required CI checks pass.
+
+Use the English text for analysis, the proposal, the specification, the ADRs, and the implementation when the request was translated. [clean-main.mdc](clean-main.mdc) still applies.
+
+Product specification and ADR targets are listed in the workflow. When the proposal changes neither product behavior nor an architectural decision, record **No product-spec delta** and **No ADR** in `docs/sip_logs.md` and do not edit those documents.

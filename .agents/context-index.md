@@ -20,6 +20,10 @@
 | [docs/en/architecture/boundaries.md](../docs/en/architecture/boundaries.md) | Crate boundaries |
 | [docs/en/agent-governance/trust.md](../docs/en/agent-governance/trust.md) | Autonomy matrix |
 | [docs/en/workflows/spec-to-ship.md](../docs/en/workflows/spec-to-ship.md) | Delivery workflow |
+| [docs/en/workflows/user-feedback.md](../docs/en/workflows/user-feedback.md) | Bug and feature intake, SBFP and SIP |
+| [docs/user_feedback/](../docs/user_feedback/) | Raw bug and feature reports |
+| [docs/sbfp_logs.md](../docs/sbfp_logs.md) | Structured bugfix proposals |
+| [docs/sip_logs.md](../docs/sip_logs.md) | Structured improvement proposals |
 | [docs/zh-CN/](../docs/zh-CN/) | Simplified Chinese mirrors |
 
 ## Portable Agent Layer

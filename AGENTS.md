@@ -40,9 +40,10 @@ Full map: [.agents/context-index.md](.agents/context-index.md).
 ## Session Protocol
 
 1. **Start**: Read [HANDOFF.md](HANDOFF.md) and `profiles/rust/guides.md`; run `node scripts/check-issue-replies.mjs`; poll `agent-ready` GitHub issues
-2. **Plan**: Complex tasks use Plan mode; follow [docs/en/workflows/spec-to-ship.md](docs/en/workflows/spec-to-ship.md)
-3. **Implement**: Before every commit that will be pushed, run the CI rust job locally and do not commit or push if it fails: `cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test`, `cargo build --release`. A filtered `cargo test -p` does not replace `cargo test`.
-4. **End**: Update HANDOFF.md; log repeat failures in [HARNESS_CHANGELOG.md](HARNESS_CHANGELOG.md)
+2. **User feedback**: A bug report or a feature request follows [docs/en/workflows/user-feedback.md](docs/en/workflows/user-feedback.md). Translate non-English feedback first; the raw record keeps the original and the English translation. Record bugs in `docs/user_feedback/bugs.md` and `docs/sbfp_logs.md`. Record features in `docs/user_feedback/feats.md` and `docs/sip_logs.md`, then update the product specification and related ADRs.
+3. **Plan**: Complex tasks use Plan mode; follow [docs/en/workflows/spec-to-ship.md](docs/en/workflows/spec-to-ship.md)
+4. **Implement**: Do not commit a feature or a bugfix on `main`. Use an independent branch, open a pull request, and merge it into `main` after CI passes. Before every commit that will be pushed, run the CI rust job locally and do not commit or push if it fails: `cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test`, `cargo build --release`. A filtered `cargo test -p` does not replace `cargo test`.
+5. **End**: Update HANDOFF.md; log repeat failures in [HARNESS_CHANGELOG.md](HARNESS_CHANGELOG.md)
 
 ## Trust Boundaries
 

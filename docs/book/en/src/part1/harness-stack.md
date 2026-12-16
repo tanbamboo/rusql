@@ -32,7 +32,7 @@ Fast: rustfmt, clippy. Standard: `cargo test`. CI adds harness-validate, doc-par
 
 ## Agent rules
 
-`.cursor/rules/issue-loop.mdc` enforces: poll issues, ship docs with features, no “should I continue?” stalls.
+`.cursor/rules/issue-loop.mdc` enforces: poll issues, ship docs with features, no “should I continue?” stalls. `.cursor/rules/clean-main.mdc` keeps feature and bugfix work on an independent pull request into `main`. User bugs and feature requests follow [user-feedback.md](../../../../en/workflows/user-feedback.md): raw log, SBFP or SIP, and for a feature the product specification and related ADRs. Non-English feedback keeps the original beside the English translation.
 
 ## Design choice
 

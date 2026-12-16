@@ -104,6 +104,31 @@ for (const f of cursorChecks) {
   else ok(`cursor: ${f}`);
 }
 
+const feedbackMarkers = [
+  ['.cursor/rules/clean-main.mdc', ['alwaysApply: true', 'independent branch']],
+  ['.cursor/rules/feedback-language.mdc', ['alwaysApply: true', 'English:']],
+  ['.cursor/rules/user-bug.mdc', ['alwaysApply: true', 'docs/sbfp_logs.md', 'docs/user_feedback/bugs.md']],
+  ['.cursor/rules/user-feat.mdc', ['alwaysApply: true', 'docs/sip_logs.md', 'docs/user_feedback/feats.md']],
+  ['docs/en/workflows/user-feedback.md', ['docs/sbfp_logs.md', 'docs/sip_logs.md', 'Asia/Shanghai']],
+  ['docs/zh-CN/workflows/user-feedback.md', ['docs/sbfp_logs.md', 'docs/sip_logs.md', 'Asia/Shanghai']],
+  ['docs/user_feedback/bugs.md', ['YYYY-MM-DDTHH:MM:SS+08:00', '**Raw**:']],
+  ['docs/user_feedback/feats.md', ['YYYY-MM-DDTHH:MM:SS+08:00', '**Raw**:']],
+  ['docs/sbfp_logs.md', ['SBFP-YYYYMMDD-NNN']],
+  ['docs/sip_logs.md', ['SIP-YYYYMMDD-NNN', 'docs/sip_logs.md']],
+];
+for (const [rel, markers] of feedbackMarkers) {
+  const full = join(root, rel);
+  if (!existsSync(full)) {
+    fail(`user-feedback file missing: ${rel}`);
+    continue;
+  }
+  const text = readFileSync(full, 'utf8');
+  for (const marker of markers) {
+    if (!text.includes(marker)) fail(`${rel} missing marker: ${marker}`);
+  }
+  ok(`user-feedback: ${rel}`);
+}
+
 // Skills canonical + cursor wrapper
 const skillsDir = join(root, '.agents', 'skills');
 if (existsSync(skillsDir)) {

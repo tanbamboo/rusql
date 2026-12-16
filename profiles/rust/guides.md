@@ -43,6 +43,10 @@ crates/
 - Business logic in services/modules; thin protocol handlers
 - Integration tests in `tests/` directories or `#[cfg(test)]` modules
 
+## Branches
+
+Do not commit a feature or a bugfix on `main`. Create an independent branch, open a pull request, and merge that pull request into `main` after CI passes. A user bug or feature request follows [docs/en/workflows/user-feedback.md](../../docs/en/workflows/user-feedback.md) before the code change: raw log, structured proposal, and for a feature the product specification and related ADRs. Non-English feedback is stored as the original plus an English translation. Later steps use the English text.
+
 ## Forbidden
 
 - `unsafe` without ADR approval

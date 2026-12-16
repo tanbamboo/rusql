@@ -1,0 +1,17 @@
+---
+description: Keep main clean — features and bugfixes land only through their own pull request
+alwaysApply: true
+---
+
+# Keep main clean
+
+`main` is the integration branch. Do not implement a feature or a bugfix with a commit on `main`.
+
+For every feature and every bugfix:
+
+1. Create an independent branch from the current `main`.
+2. Put only that one feature or that one bugfix on the branch.
+3. Open a pull request into `main`.
+4. Merge the pull request into `main` after the required CI checks pass.
+
+User-reported bugs and feature requests also follow [docs/en/workflows/user-feedback.md](../../docs/en/workflows/user-feedback.md) before the branch receives code.

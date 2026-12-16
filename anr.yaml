@@ -19,6 +19,16 @@ required_files:
   - .agents/context-index.md
   - docs/en/architecture/overview.md
   - docs/en/agent-governance/trust.md
+  - docs/en/workflows/user-feedback.md
+  - docs/zh-CN/workflows/user-feedback.md
+  - docs/user_feedback/bugs.md
+  - docs/user_feedback/feats.md
+  - docs/sbfp_logs.md
+  - docs/sip_logs.md
+  - .cursor/rules/clean-main.mdc
+  - .cursor/rules/feedback-language.mdc
+  - .cursor/rules/user-bug.mdc
+  - .cursor/rules/user-feat.mdc
 
 required_directories:
   - .agents
@@ -27,6 +37,7 @@ required_directories:
   - .agents/guardrails
   - profiles
   - docs/en/workflows
+  - docs/user_feedback
   - .cursor/rules
   - .cursor/hooks
   - scripts

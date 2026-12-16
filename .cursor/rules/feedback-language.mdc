@@ -1,0 +1,15 @@
+---
+description: Translate non-English user feedback, keep the original beside the English, then classify it
+alwaysApply: true
+---
+
+# Non-English user feedback
+
+Users write from anywhere. When a bug report or a feature request is not entirely in English, do this before any other feedback step. The procedure is [docs/en/workflows/user-feedback.md](../../docs/en/workflows/user-feedback.md).
+
+1. Translate the message into English. Do not add requirements the user did not state.
+2. The raw record is one block: the original message, a blank line, then a line `English:` and the translation. Replace passwords, tokens, and other secrets with `<redacted>` before writing the file.
+3. Decide the type from the English text: bug or feature.
+4. Follow the bug workflow or the feature workflow. Analysis, the proposal, product-specification edits, ADR edits, and the implementation use the English text. The original wording stays in the raw record.
+
+A message that is already entirely in English is stored as-is. Do not add an `English:` line.
