@@ -74,4 +74,4 @@ Write the proposal from the English text. Fields and the following implementatio
 | Negative constraints | Do not accept functions inside `CREATE INDEX ((expr))`. Do not change functional-index equality lookup for arithmetic expressions. |
 | Risks | `SELECT * FROM information_schema.TABLES` gains a leading `TABLE_CATALOG` column. A WHERE comparison whose left side is a scalar function is evaluated on the row instead of rejected as a functional index. |
 | Branch | `cursor/sqltools-upper-tree-c762` |
-| Pull request | |
+| Pull request | https://github.com/tanbamboo/rusql/pull/563 |
