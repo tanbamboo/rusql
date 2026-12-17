@@ -92,4 +92,4 @@ Write the proposal from the English text. Fields and the following implementatio
 | Negative constraints | Do not change the `SELECT *` column list of `information_schema.COLUMNS`. Do not transcode `latin1` or truncate `utf8mb4` to `utf8mb3`. Do not accept a new functional-index function. |
 | Risks | `CAST(expr AS CHAR CHARACTER SET utf8)` and `utf8mb3` are an identity conversion, the same as `utf8mb4`, including characters that MySQL `utf8mb3` would reject. A columns statement that joins only `information_schema` tables is answered from the column catalog plus foreign-key metadata, not from a general multi-table join. |
 | Branch | `cursor/sqltools-column-charset-c762` |
-| Pull request | |
+| Pull request | https://github.com/tanbamboo/rusql/pull/564 |
