@@ -8,6 +8,8 @@ What landed on `main` and how to verify it. For day-to-day usage see [user-guide
 
 ## Unreleased
 
+**What**: The same 30-file MariaDB 10.11 `mariadb-test` slice was run against rusql `0.1.0-rc5`. 0 cases passed. Result sets now come back. `main.1st` finished and its transcript differs (`SHOW DATABASES` has no `mtr` database, and `SHOW TABLES IN mysql` does not list MariaDB's `mysql` tables). `main.comments` hangs on a lone `;`. The other cases stop on the first rejected statement, including `mtr` helpers, `ENGINE=MyISAM`, and `UPDATE IGNORE`. This does not replace `mysql-diff`. Report: [mariadb-test-rusql-2026-12-17-rc5.md](reports/mariadb-test-rusql-2026-12-17-rc5.md).
+
 ## Latest: test prerelease 0.1.0-rc5 (2026-12-17)
 
 **What**: A developer-preview test tag, not a drop-in. `rusql-server --version` prints `0.1.0-rc5`. `SELECT VERSION()` stays `8.0.33-rusql`. rc4 is the previous tag. Issues [#362](https://github.com/tanbamboo/rusql/issues/362) (M209) and [#363](https://github.com/tanbamboo/rusql/issues/363) (M210) stay open, so this is not a MySQL 8.0 drop-in.
