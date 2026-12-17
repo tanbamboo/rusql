@@ -38,4 +38,4 @@ Write the proposal from the English text. Fields and the following implementatio
 | Negative constraints | Do not change who may log in, password hashing, the RSA full-auth exchange, or `mysql_native_password`. Do not require TLS for this connection. |
 | Risks | A client that insists on `0x01 0x03` before OK. libmysqlclient, Connector/J, go-sql-driver, and mysql2 treat a `0x00` OK packet as login success. The rusql replica client already accepts a leading OK and still accepts `0x01 0x03` from a MySQL primary. |
 | Branch | `cursor/sqltools-caching-sha2-ok-c762` |
-| Pull request | |
+| Pull request | https://github.com/tanbamboo/rusql/pull/561 |
