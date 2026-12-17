@@ -3949,18 +3949,175 @@ fn finish_information_schema_select(
             filter_rows(rows, &columns, &filter, &[])?
         }
     };
-    let (columns, rows) = {
-        let (out_columns, proj_indices) =
-            resolve_projection(&select.projection, &columns, &columns)?;
-        finalize_select_rows(out_columns, proj_indices, columns, rows)?
+    // SQLTools orders the database list by `schema_name <> '<db>', schema_name`
+    // before the select list replaces those names with aliases and literals.
+    // A name that is an output column, including an alias, stays on the later sort.
+    let output_names = information_schema_output_names(select, &columns)?;
+    let order_on_source = order_by_uses_source_columns(order_by, &columns, &output_names);
+    let rows = if order_on_source {
+        let order_by = order_by.expect("source ORDER BY");
+        sort_rows_by_order_exprs(&columns, rows, order_by)?
+    } else {
+        rows
     };
+    let (columns, rows) = project_information_schema_rows(select, columns, rows)?;
     finish_rows_query(
         session,
         QueryResult::Rows { columns, rows },
-        order_by,
+        if order_on_source { None } else { order_by },
         offset,
         limit,
     )
+}
+
+fn projection_is_column_refs(projection: &[SelectItem]) -> bool {
+    projection.iter().all(|item| match item {
+        SelectItem::Wildcard(_) | SelectItem::QualifiedWildcard(_, _) => true,
+        SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } => {
+            matches!(expr, Expr::Identifier(_) | Expr::CompoundIdentifier(_))
+        }
+    })
+}
+
+/// Column refs stay on the index projection. Literals (SQLTools `'connection.database'`)
+/// are evaluated per row.
+fn project_information_schema_rows(
+    select: &sqlparser::ast::Select,
+    columns: Vec<String>,
+    rows: Vec<Row>,
+) -> Result<(Vec<String>, Vec<Row>), ExecError> {
+    if projection_is_column_refs(&select.projection) {
+        let (out_columns, proj_indices) =
+            resolve_projection(&select.projection, &columns, &columns)?;
+        return finalize_select_rows(out_columns, proj_indices, columns, rows);
+    }
+    let mut out_columns = Vec::with_capacity(select.projection.len());
+    for item in &select.projection {
+        let (expr, alias) = match item {
+            SelectItem::UnnamedExpr(expr) => (expr, None),
+            SelectItem::ExprWithAlias { expr, alias } => (expr, Some(alias.value.as_str())),
+            other => {
+                return Err(ExecError::Message(format!(
+                    "unsupported SELECT item: {other:?}"
+                )))
+            }
+        };
+        out_columns.push(expr_output_name(expr, alias)?);
+    }
+    let mut out_rows = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let mut out_row = Vec::with_capacity(select.projection.len());
+        for item in &select.projection {
+            let expr = match item {
+                SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } => expr,
+                other => {
+                    return Err(ExecError::Message(format!(
+                        "unsupported SELECT item: {other:?}"
+                    )))
+                }
+            };
+            out_row.push(eval_expr(row, &columns, expr, None)?);
+        }
+        out_rows.push(out_row);
+    }
+    Ok((out_columns, out_rows))
+}
+
+fn information_schema_output_names(
+    select: &sqlparser::ast::Select,
+    source_columns: &[String],
+) -> Result<Vec<String>, ExecError> {
+    if select.projection.len() == 1 {
+        match &select.projection[0] {
+            SelectItem::Wildcard(_) => return Ok(source_columns.to_vec()),
+            SelectItem::QualifiedWildcard(prefix, _) => {
+                let prefix = object_name_to_string(prefix);
+                return Ok(source_columns
+                    .iter()
+                    .filter(|c| c.starts_with(&format!("{prefix}.")))
+                    .cloned()
+                    .collect());
+            }
+            _ => {}
+        }
+    }
+    let mut names = Vec::with_capacity(select.projection.len());
+    for item in &select.projection {
+        let (expr, alias) = match item {
+            SelectItem::UnnamedExpr(expr) => (expr, None),
+            SelectItem::ExprWithAlias { expr, alias } => (expr, Some(alias.value.as_str())),
+            other => {
+                return Err(ExecError::Message(format!(
+                    "unsupported SELECT item: {other:?}"
+                )))
+            }
+        };
+        names.push(expr_output_name(expr, alias)?);
+    }
+    Ok(names)
+}
+
+/// True when every ORDER BY key is a source column that is not an output name,
+/// or an expression. Output names, including aliases, sort after projection.
+fn order_by_uses_source_columns(
+    order_by: Option<&OrderBy>,
+    source_columns: &[String],
+    output_names: &[String],
+) -> bool {
+    let Some(order_by) = order_by else {
+        return false;
+    };
+    if order_by.exprs.is_empty() {
+        return false;
+    }
+    order_by
+        .exprs
+        .iter()
+        .all(|ob| match expr_column_name(&ob.expr) {
+            Ok(col) => {
+                let in_output = output_names.iter().any(|c| c.eq_ignore_ascii_case(&col));
+                let in_source = source_columns.iter().any(|c| c.eq_ignore_ascii_case(&col));
+                in_source && !in_output
+            }
+            Err(_) => true,
+        })
+}
+
+fn sort_rows_by_order_exprs(
+    columns: &[String],
+    rows: Vec<Row>,
+    order_by: &OrderBy,
+) -> Result<Vec<Row>, ExecError> {
+    for ob in &order_by.exprs {
+        if ob.nulls_first.is_some() {
+            return Err(ExecError::Message(
+                "NULLS FIRST/LAST in ORDER BY not supported".into(),
+            ));
+        }
+    }
+    let mut keyed: Vec<(Vec<String>, Row)> = Vec::with_capacity(rows.len());
+    for row in rows {
+        let mut keys = Vec::with_capacity(order_by.exprs.len());
+        for ob in &order_by.exprs {
+            keys.push(eval_expr(&row, columns, &ob.expr, None)?);
+        }
+        keyed.push((keys, row));
+    }
+    keyed.sort_by(|left, right| {
+        for (idx, ob) in order_by.exprs.iter().enumerate() {
+            let ord = DEFAULT_COLLATION.compare(&left.0[idx], &right.0[idx]);
+            let ord = if ob.asc.unwrap_or(true) {
+                ord
+            } else {
+                ord.reverse()
+            };
+            if ord != std::cmp::Ordering::Equal {
+                return ord;
+            }
+        }
+        std::cmp::Ordering::Equal
+    });
+    Ok(keyed.into_iter().map(|(_, row)| row).collect())
 }
 
 fn execute_view_query<E: StorageEngine>(
@@ -9406,6 +9563,69 @@ mod tests {
                 assert!(message.contains("latin1_swedish_ci"));
             }
             other => panic!("expected errno 1273, got {other:?}"),
+        }
+    }
+
+    /// SQLTools / DataGrip `fetchDatabases` (GetChildrenForTreeItem on the connection).
+    #[test]
+    fn sqltools_schemata_catalog_name_lists_databases() {
+        let mut session = Session::new(1, "root");
+        let mut exec = heap_executor();
+        exec_ok(&mut exec, &mut session, "CREATE DATABASE appdb");
+        exec_ok(&mut exec, &mut session, "CREATE DATABASE otherdb");
+
+        let plans = plan(
+            &session,
+            parse("SELECT catalog_name FROM information_schema.schemata").unwrap(),
+        );
+        let results = exec.execute(&mut session, &plans, None).unwrap();
+        match &results[0] {
+            QueryResult::Rows { columns, rows } => {
+                assert_eq!(columns, &["catalog_name".to_string()]);
+                assert!(rows.iter().all(|r| r[0] == "def"));
+                assert!(rows.len() >= 2);
+            }
+            other => panic!("expected catalog rows, got {other:?}"),
+        }
+
+        let sql = "SELECT schema_name AS \"label\", schema_name AS \"database\", catalog_name AS \"catalog\", 'connection.database' AS \"type\", 'database' AS \"detail\" FROM information_schema.schemata WHERE schema_name NOT IN ('information_schema', 'performance_schema', 'sys', 'mysql') OR schema_name = 'appdb' ORDER BY schema_name <> 'appdb', schema_name";
+        let plans = plan(&session, parse(sql).unwrap());
+        let results = exec.execute(&mut session, &plans, None).unwrap();
+        match &results[0] {
+            QueryResult::Rows { columns, rows } => {
+                assert_eq!(
+                    columns,
+                    &[
+                        "label".to_string(),
+                        "database".to_string(),
+                        "catalog".to_string(),
+                        "type".to_string(),
+                        "detail".to_string(),
+                    ]
+                );
+                let labels: Vec<&str> = rows.iter().map(|r| r[0].as_str()).collect();
+                assert_eq!(labels.first().copied(), Some("appdb"));
+                assert!(labels.contains(&"otherdb"));
+                assert!(labels.contains(&"rusql"));
+                assert!(!labels.contains(&"mysql"));
+                assert!(!labels.contains(&"information_schema"));
+                assert!(rows.iter().all(|r| {
+                    r[1] == r[0]
+                        && r[2] == "def"
+                        && r[3] == "connection.database"
+                        && r[4] == "database"
+                }));
+            }
+            other => panic!("expected SQLTools database rows, got {other:?}"),
+        }
+
+        let plans = plan(
+            &session,
+            parse("SELECT sql_path FROM information_schema.schemata").unwrap(),
+        );
+        match exec.execute(&mut session, &plans, None) {
+            Err(err) => assert!(err.to_string().contains("unknown column 'sql_path'")),
+            other => panic!("SQL_PATH stays unknown, got {other:?}"),
         }
     }
 
