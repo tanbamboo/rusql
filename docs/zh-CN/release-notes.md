@@ -8,7 +8,15 @@
 
 ## 未发布
 
-**内容**：点击 SQLTools 或 DataGrip 里某个数据库下的表、视图、函数或存储过程，会列出这些对象。驱动用 `UPPER(TABLE_TYPE)` 过滤表。这个调用是字符串函数，不是函数索引，因此不再报 `Unknown function 'UPPER' in functional index`。`information_schema.TABLES` 含 `TABLE_CATALOG`（`def`）。函数和存储过程来自 `information_schema.ROUTINES`。`CREATE INDEX ((UPPER(n)))` 仍然会被拒绝。
+**内容**：点击 SQLTools 或 DataGrip 里某张表下的列，会列出这张表的列。驱动查询 `CAST(UPPER(CONCAT(...)) AS CHAR CHARACTER SET utf8)` 和 `CAST(CHARACTER_MAXIMUM_LENGTH AS UNSIGNED)`。这两种 CAST 可以解析。`utf8` 和 `utf8mb3` 与 `utf8mb4` 一样做恒等转换，不会截成三字节。`CONVERT(expr, CHAR)` 返回表达式文本。`CAST(expr AS CHAR CHARACTER SET latin1)` 仍是 errno 1115。`SELECT * FROM information_schema.COLUMNS` 保持原来的列清单。当前会话库不是这张表所在的库时，列表仍然有效。
+
+```bash
+cargo test -p rusql-executor sqltools_columns_under_table
+```
+
+重新编译服务器，然后点击该表下的列。每一列应带着类型出现。文件夹为空表示这张表没有列。
+
+**另外**：点击 SQLTools 或 DataGrip 里某个数据库下的表、视图、函数或存储过程，会列出这些对象。驱动用 `UPPER(TABLE_TYPE)` 过滤表。这个调用是字符串函数，不是函数索引，因此不再报 `Unknown function 'UPPER' in functional index`。`information_schema.TABLES` 含 `TABLE_CATALOG`（`def`）。函数和存储过程来自 `information_schema.ROUTINES`。`CREATE INDEX ((UPPER(n)))` 仍然会被拒绝。
 
 ```bash
 cargo test -p rusql-executor sqltools_tree_folders_list_objects

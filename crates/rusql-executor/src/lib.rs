@@ -2080,6 +2080,49 @@ fn routine_arg_list<'a>(params: impl Iterator<Item = (u32, &'a str, &'a str, &'a
         .join(", ")
 }
 
+/// SQLTools lists columns with a join of `COLUMNS`, `KEY_COLUMN_USAGE`, and `TABLES`.
+/// The selected foreign-key flag is `REFERENCED_COLUMN_NAME`. One row per column
+/// is enough. The join is not executed as a general multi-table join.
+fn try_sqltools_columns_listing<E: StorageEngine>(
+    engine: &E,
+    session: &mut Session,
+    select: &sqlparser::ast::Select,
+    from: &sqlparser::ast::TableWithJoins,
+    order_by: Option<&OrderBy>,
+    offset: Option<usize>,
+    limit: Option<usize>,
+) -> Result<Option<QueryResult>, ExecError> {
+    let TableFactor::Table { name, .. } = &from.relation else {
+        return Ok(None);
+    };
+    let key = object_name_to_string(name);
+    if info_schema::is_information_schema_table(&key) != Some("columns") {
+        return Ok(None);
+    }
+    if from.joins.is_empty() {
+        return Ok(None);
+    }
+    for join in &from.joins {
+        let TableFactor::Table { name, .. } = &join.relation else {
+            return Ok(None);
+        };
+        let kind = info_schema::is_information_schema_table(&object_name_to_string(name));
+        if !matches!(kind, Some("tables" | "key_column_usage")) {
+            return Ok(None);
+        }
+        if !matches!(
+            join.join_operator,
+            JoinOperator::Inner(_) | JoinOperator::LeftOuter(_)
+        ) {
+            return Ok(None);
+        }
+    }
+    let scanned = info_schema::scan_sqltools_column_listing(engine, session)?;
+    Ok(Some(finish_information_schema_select(
+        session, scanned, select, order_by, offset, limit,
+    )?))
+}
+
 fn execute_join_select<E: StorageEngine>(
     engine: &mut E,
     session: &mut Session,
@@ -2089,6 +2132,11 @@ fn execute_join_select<E: StorageEngine>(
     offset: Option<usize>,
     limit: Option<usize>,
 ) -> Result<QueryResult, ExecError> {
+    if let Some(result) =
+        try_sqltools_columns_listing(engine, session, select, from, order_by, offset, limit)?
+    {
+        return Ok(result);
+    }
     if let Some(result) =
         try_sqltools_routines_listing(session, select, from, order_by, offset, limit)?
     {
@@ -9787,6 +9835,119 @@ mod tests {
             err.to_string().contains("UPPER"),
             "functional index must still reject UPPER, got {err}"
         );
+    }
+
+    /// SQLTools `fetchColumns` under a table, including when that schema is not current.
+    #[test]
+    fn sqltools_columns_under_table() {
+        let mut session = Session::new(1, "root");
+        let mut exec = heap_executor();
+        for sql in [
+            "CREATE DATABASE appdb",
+            "USE appdb",
+            "CREATE TABLE orgs (id INT PRIMARY KEY)",
+            "CREATE TABLE users (id INT NOT NULL PRIMARY KEY, name VARCHAR(64) NULL, note TEXT, price DECIMAL(10,2) NOT NULL, org_id INT, CONSTRAINT fk_users_org FOREIGN KEY (org_id) REFERENCES orgs (id))",
+            "USE rusql",
+        ] {
+            exec_ok(&mut exec, &mut session, sql);
+        }
+        assert_eq!(session.database, "rusql");
+
+        let sql = r#"SELECT
+  C.COLUMN_NAME AS label,
+  'connection.column' as "type",
+  C.TABLE_NAME AS "table",
+  C.DATA_TYPE AS "dataType",
+  CAST(C.CHARACTER_MAXIMUM_LENGTH AS UNSIGNED) AS size,
+  CAST(UPPER(
+    CONCAT(
+      C.DATA_TYPE,
+      CASE
+        WHEN C.DATA_TYPE NOT LIKE '%text' AND C.CHARACTER_MAXIMUM_LENGTH IS NOT NULL
+          THEN CONCAT('(', CONVERT(C.CHARACTER_MAXIMUM_LENGTH, CHAR), ')')
+        WHEN C.DATETIME_PRECISION IS NOT NULL
+          THEN CONCAT('(', CONVERT(C.DATETIME_PRECISION, CHAR), ')')
+        WHEN C.DATA_TYPE IN ('decimal')
+          THEN CONCAT('(', CONVERT(C.NUMERIC_PRECISION, CHAR), ', ', CONVERT(C.NUMERIC_SCALE, CHAR), ')')
+        ELSE ''
+      END,
+      ', ',
+      CASE WHEN C.IS_NULLABLE = 'YES' THEN 'NULL' ELSE 'NOT NULL' END
+    )
+  ) AS CHAR CHARACTER SET utf8) AS "detail",
+  C.TABLE_CATALOG AS "catalog",
+  C.TABLE_SCHEMA AS "database",
+  C.TABLE_SCHEMA AS "schema",
+  C.COLUMN_DEFAULT AS "defaultValue",
+  C.IS_NULLABLE AS "isNullable",
+  (CASE WHEN C.COLUMN_KEY = 'PRI' THEN 1 ELSE 0 END) AS "isPk",
+  (CASE WHEN KCU.REFERENCED_COLUMN_NAME IS NULL THEN 0 ELSE 1 END) AS "isFk"
+FROM
+  INFORMATION_SCHEMA.COLUMNS AS C
+  LEFT JOIN INFORMATION_SCHEMA.KEY_COLUMN_USAGE AS KCU ON (
+    C.TABLE_NAME = KCU.TABLE_NAME
+    AND C.TABLE_SCHEMA = KCU.TABLE_SCHEMA
+    AND C.COLUMN_NAME = KCU.COLUMN_NAME
+  )
+  JOIN INFORMATION_SCHEMA.TABLES AS T ON C.TABLE_NAME = T.TABLE_NAME
+  AND C.TABLE_SCHEMA = T.TABLE_SCHEMA
+WHERE
+  C.TABLE_SCHEMA = 'appdb'
+  AND C.TABLE_NAME = 'users'
+ORDER BY
+  C.TABLE_NAME,
+  C.ORDINAL_POSITION"#;
+        let (columns, rows) = query_rows(&mut exec, &mut session, sql);
+        assert_eq!(columns[0], "label");
+        assert_eq!(columns[5], "detail");
+        let labels: Vec<&str> = rows.iter().map(|r| r[0].as_str()).collect();
+        assert_eq!(labels, vec!["id", "name", "note", "price", "org_id"]);
+        let by_label = |name: &str| rows.iter().find(|r| r[0] == name).unwrap();
+        let id = by_label("id");
+        assert_eq!(id[3], "int");
+        assert_eq!(id[4], "");
+        assert_eq!(id[5], "INT, NOT NULL");
+        assert_eq!(id[6], "def");
+        assert_eq!(id[7], "appdb");
+        assert_eq!(id[11], "1");
+        assert_eq!(id[12], "0");
+        let name = by_label("name");
+        assert_eq!(name[3], "varchar");
+        assert_eq!(name[4], "64");
+        assert_eq!(name[5], "VARCHAR(64), NULL");
+        assert_eq!(name[11], "0");
+        assert_eq!(name[12], "0");
+        let note = by_label("note");
+        assert_eq!(note[3], "text");
+        assert_eq!(note[5], "TEXT, NULL");
+        let price = by_label("price");
+        assert_eq!(price[5], "DECIMAL(10, 2), NOT NULL");
+        assert_eq!(price[11], "0");
+        let org = by_label("org_id");
+        assert_eq!(org[11], "0");
+        assert_eq!(org[12], "1");
+
+        let (star_columns, _) = query_rows(
+            &mut exec,
+            &mut session,
+            "SELECT * FROM information_schema.COLUMNS WHERE TABLE_NAME = 'users'",
+        );
+        assert!(
+            !star_columns.iter().any(|c| c == "CHARACTER_MAXIMUM_LENGTH"),
+            "SELECT * column list must stay unchanged, got {star_columns:?}"
+        );
+
+        let plans = plan(
+            &session,
+            parse("SELECT CAST('abc' AS CHAR CHARACTER SET latin1)").unwrap(),
+        );
+        match exec.execute(&mut session, &plans, None) {
+            Err(ExecError::Mysql { code: 1115, .. }) => {}
+            other => panic!("latin1 cast must stay errno 1115, got {other:?}"),
+        }
+        let (columns, rows) = query_rows(&mut exec, &mut session, "SELECT CAST('b' AS CHAR)");
+        assert_eq!(columns.len(), 1);
+        assert_eq!(rows, vec![vec!["b".to_string()]]);
     }
 
     fn query_rows(

@@ -116,14 +116,16 @@ pub(crate) fn eval_expr(
                     "unsupported CONVERT syntax for this server".into(),
                 ));
             }
-            let Some(charset) = charset.as_ref() else {
-                let _ = data_type;
-                return Err(ExecError::Message(
-                    "unsupported CONVERT: type conversion not implemented".into(),
-                ));
-            };
-            ensure_supported_convert_charset(charset)?;
-            eval_expr(row, columns, inner, session)
+            if let Some(charset) = charset.as_ref() {
+                ensure_supported_convert_charset(charset)?;
+                return eval_expr(row, columns, inner, session);
+            }
+            if data_type.as_ref().is_some_and(is_char_convert_target) {
+                return eval_expr(row, columns, inner, session);
+            }
+            Err(ExecError::Message(
+                "unsupported CONVERT: type conversion not implemented".into(),
+            ))
         }
         Expr::Nested(inner) => eval_expr(row, columns, inner, session),
         Expr::Case {
@@ -156,6 +158,25 @@ pub(crate) fn eval_expr(
                 "1".into()
             })
         }
+        Expr::Like {
+            negated,
+            any,
+            expr,
+            pattern,
+            escape_char,
+        } => {
+            if *any || escape_char.is_some() {
+                return Err(ExecError::Message(
+                    "LIKE ANY and LIKE ESCAPE are not supported".into(),
+                ));
+            }
+            eval_like_expr(row, columns, expr, pattern, *negated, session)
+        }
+        Expr::InList {
+            expr,
+            list,
+            negated,
+        } => eval_in_list(row, columns, expr, list, *negated, session),
         other => Err(ExecError::Message(format!(
             "unsupported expression: {other:?}"
         ))),
@@ -2205,6 +2226,86 @@ fn is_json_path_ident(s: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+fn eval_like_expr(
+    row: &Row,
+    columns: &[String],
+    expr: &Expr,
+    pattern: &Expr,
+    negated: bool,
+    session: Option<&Session>,
+) -> Result<String, ExecError> {
+    let value = eval_expr(row, columns, expr, session)?;
+    let pattern = eval_expr(row, columns, pattern, session)?;
+    if is_nullish(&value) || is_nullish(&pattern) {
+        return Ok(String::new());
+    }
+    let matched = like_percent(&value, &pattern);
+    let matched = if negated { !matched } else { matched };
+    Ok(if matched { "1".into() } else { "0".into() })
+}
+
+/// `%` wildcard only, ASCII case-insensitive. `_` is a literal.
+fn like_percent(cell: &str, pattern: &str) -> bool {
+    let cell = cell.to_ascii_lowercase();
+    let pattern = pattern.to_ascii_lowercase();
+    if pattern == "%" {
+        return true;
+    }
+    if let Some(middle) = pattern.strip_prefix('%').and_then(|s| s.strip_suffix('%')) {
+        return !middle.is_empty() && cell.contains(middle);
+    }
+    if let Some(prefix) = pattern.strip_suffix('%') {
+        return cell.starts_with(prefix);
+    }
+    if let Some(suffix) = pattern.strip_prefix('%') {
+        return cell.ends_with(suffix);
+    }
+    cell == pattern
+}
+
+fn eval_in_list(
+    row: &Row,
+    columns: &[String],
+    expr: &Expr,
+    list: &[Expr],
+    negated: bool,
+    session: Option<&Session>,
+) -> Result<String, ExecError> {
+    let value = eval_expr(row, columns, expr, session)?;
+    if is_nullish(&value) {
+        return Ok(String::new());
+    }
+    let mut found = false;
+    let mut saw_null = false;
+    for item in list {
+        let other = eval_expr(row, columns, item, session)?;
+        if is_nullish(&other) {
+            saw_null = true;
+            continue;
+        }
+        if value.eq_ignore_ascii_case(&other) {
+            found = true;
+            break;
+        }
+    }
+    if negated {
+        if found {
+            return Ok("0".into());
+        }
+        if saw_null {
+            return Ok(String::new());
+        }
+        return Ok("1".into());
+    }
+    if found {
+        return Ok("1".into());
+    }
+    if saw_null {
+        return Ok(String::new());
+    }
+    Ok("0".into())
+}
+
 fn eval_concat(
     row: &Row,
     columns: &[String],
@@ -2265,6 +2366,20 @@ fn ensure_supported_convert_charset(charset: &ObjectName) -> Result<(), ExecErro
     })
 }
 
+fn is_char_convert_target(data_type: &DataType) -> bool {
+    matches!(
+        data_type,
+        DataType::Char(_)
+            | DataType::Character(_)
+            | DataType::Varchar(_)
+            | DataType::CharacterVarying(_)
+            | DataType::CharVarying(_)
+            | DataType::Nvarchar(_)
+            | DataType::Text
+            | DataType::String(_)
+    )
+}
+
 fn eval_cast(
     row: &Row,
     columns: &[String],
@@ -2279,7 +2394,25 @@ fn eval_cast(
         return Ok(String::new());
     }
     match data_type {
-        DataType::Int(_) | DataType::Integer(_) | DataType::BigInt(_) | DataType::SmallInt(_) => {
+        DataType::Int(_)
+        | DataType::Integer(_)
+        | DataType::BigInt(_)
+        | DataType::SmallInt(_)
+        | DataType::UnsignedInt(_)
+        | DataType::UnsignedInteger(_)
+        | DataType::UnsignedBigInt(_)
+        | DataType::UnsignedSmallInt(_)
+        | DataType::UnsignedTinyInt(_)
+        | DataType::UnsignedMediumInt(_) => {
+            let n: i64 = v
+                .parse()
+                .map_err(|_| ExecError::Message("CAST to INT failed".into()))?;
+            Ok(n.to_string())
+        }
+        DataType::Custom(name, _)
+            if charset_object_name(name).eq_ignore_ascii_case("unsigned")
+                || charset_object_name(name).eq_ignore_ascii_case("signed") =>
+        {
             let n: i64 = v
                 .parse()
                 .map_err(|_| ExecError::Message("CAST to INT failed".into()))?;

@@ -67,7 +67,7 @@ By default, any client password is accepted (dev mode). To enable verification (
 cargo run -p rusql-server -- --port 3307 --auth-password your_secret
 ```
 
-Handshake advertises `caching_sha2_password` (MySQL 8 default). Legacy clients may still use `mysql_native_password`. A successful login is one OK packet. rusql does not send `AuthMoreData` (`0x01 0x03`) before that OK, so mysql2 clients such as VS Code SQLTools and the DataGrip MySQL driver can connect with SSL disabled. Expanding that connection lists databases: `information_schema.SCHEMATA` includes `CATALOG_NAME` (`def` for every schema). Tables and views under a database use `UPPER(TABLE_TYPE)` and `TABLE_CATALOG` (`def`). Functions and procedures list routines in that database. See [adr-m7-caching-sha2.md](specs/adr-m7-caching-sha2.md).
+Handshake advertises `caching_sha2_password` (MySQL 8 default). Legacy clients may still use `mysql_native_password`. A successful login is one OK packet. rusql does not send `AuthMoreData` (`0x01 0x03`) before that OK, so mysql2 clients such as VS Code SQLTools and the DataGrip MySQL driver can connect with SSL disabled. Expanding that connection lists databases: `information_schema.SCHEMATA` includes `CATALOG_NAME` (`def` for every schema). Tables and views under a database use `UPPER(TABLE_TYPE)` and `TABLE_CATALOG` (`def`). Functions and procedures list routines in that database. Columns under a table use `CAST(... AS CHAR CHARACTER SET utf8)`, `CAST(... AS UNSIGNED)`, and `CONVERT(expr, CHAR)`. A `VARCHAR` column shows its length. Primary keys and foreign keys are marked. See [adr-m7-caching-sha2.md](specs/adr-m7-caching-sha2.md).
 
 ### TLS (M181)
 
