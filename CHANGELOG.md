@@ -7,6 +7,10 @@ User-friendly summaries and verification steps: [docs/en/release-notes.md](docs/
 
 ## [Unreleased]
 
+### Added
+
+- **Docs** — MariaDB 10.11 `mariadb-test` slice against rusql `0.1.0-rc5`: 0 of 30 passed. The metadata EOF is present, so the client reads result sets. One case (`main.1st`) finished and the transcript differed. `main.comments` hangs on a lone `;`. The other 28 stop on a SQL error, eight of them on `mtr` helpers. This does not replace `mysql-diff`. [en](docs/en/reports/mariadb-test-rusql-2026-12-17-rc5.md) · [zh-CN](docs/zh-CN/reports/mariadb-test-rusql-2026-12-17-rc5.md).
+
 ## [0.1.0-rc5] - 2026-12-17
 
 Test prerelease. Not a MySQL 8.0 drop-in. `rusql-server --version` prints `0.1.0-rc5`. `VERSION()` stays `8.0.33-rusql`.

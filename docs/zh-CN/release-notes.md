@@ -8,6 +8,8 @@
 
 ## 未发布
 
+**内容**：对 rusql `0.1.0-rc5` 再跑了同样的 30 条 MariaDB 10.11 `mariadb-test` 切片。0 条通过。结果集现在能回来。`main.1st` 跑完，记录不一致（`SHOW DATABASES` 没有 `mtr` 库，`SHOW TABLES IN mysql` 没有列出 MariaDB 的 `mysql` 表）。`main.comments` 停在单独的 `;` 上。其余用例死在第一条被拒绝的语句上，包括 `mtr` 辅助过程、`ENGINE=MyISAM` 和 `UPDATE IGNORE`。这不取代 `mysql-diff`。报告：[mariadb-test-rusql-2026-12-17-rc5.md](reports/mariadb-test-rusql-2026-12-17-rc5.md)。
+
 ## 最新：测试预发布 0.1.0-rc5（2026-12-17）
 
 **内容**：开发者预览测试标签，不是即插即用。`rusql-server --version` 打印 `0.1.0-rc5`。`SELECT VERSION()` 仍是 `8.0.33-rusql`。rc4 是上一个标签。议题 [#362](https://github.com/tanbamboo/rusql/issues/362)（M209）和 [#363](https://github.com/tanbamboo/rusql/issues/363)（M210）仍开放，所以这不是 MySQL 8.0 即插即用。
