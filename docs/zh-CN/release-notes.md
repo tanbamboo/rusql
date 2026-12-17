@@ -8,7 +8,21 @@
 
 ## 未发布
 
-**内容**：在 SQLTools 或 DataGrip 里对一张表执行显示表记录，会返回这张表的行。驱动同时执行 `SELECT * … LIMIT n OFFSET m` 和 `SELECT count(1) AS total`，然后读取 `total`。空表也会返回一行计数。表下面的索引用 `information_schema.STATISTICS` 上的 `ORDER BY "name"`。`COUNT(column)` 仍然跳过 NULL。`SELECT * FROM information_schema.STATISTICS` 保持原来的列清单。
+## 最新：测试预发布 0.1.0-rc5（2026-12-17）
+
+**内容**：开发者预览测试标签，不是即插即用。`rusql-server --version` 打印 `0.1.0-rc5`。`SELECT VERSION()` 仍是 `8.0.33-rusql`。rc4 是上一个标签。议题 [#362](https://github.com/tanbamboo/rusql/issues/362)（M209）和 [#363](https://github.com/tanbamboo/rusql/issues/363)（M210）仍开放，所以这不是 MySQL 8.0 即插即用。
+
+VS Code SQLTools 和 DataGrip 的 MySQL 驱动可以登录、列出数据库、打开表、视图、函数、存储过程和列，并执行显示表记录。表下面的索引按双引号别名 `"name"` 排序。
+
+本标签清单：97 一致、1 差异、0 缺口。差异是 `SHOW INDEX FROM products`：rusql 的主键基数是 `4`，和 rc4 那次的文本相同，而这台 MySQL 8.0.46 估计为 `3`。索引名、列和是否唯一是一致的。报告：[fundamental-protocol-suite-2026-12-17-rc5.md](reports/fundamental-protocol-suite-2026-12-17-rc5.md)。摘要：[v0.1.0-rc5-test-report.md](reports/v0.1.0-rc5-test-report.md)。
+
+```bash
+python3 scripts/fundamental-protocol-suite.py
+```
+
+用这个标签重新编译服务器，再用 SQLTools 或 DataGrip 连接。主机 `127.0.0.1`，用户 `root`，关闭 SSL。展开连接应列出数据库，显示表记录应返回行。
+
+**另外**：在 SQLTools 或 DataGrip 里对一张表执行显示表记录，会返回这张表的行。驱动同时执行 `SELECT * … LIMIT n OFFSET m` 和 `SELECT count(1) AS total`，然后读取 `total`。空表也会返回一行计数。表下面的索引用 `information_schema.STATISTICS` 上的 `ORDER BY "name"`。`COUNT(column)` 仍然跳过 NULL。`SELECT * FROM information_schema.STATISTICS` 保持原来的列清单。
 
 ```bash
 cargo test -p rusql-executor sqltools_show_records_and_indexes
@@ -63,7 +77,7 @@ mysql --protocol=TCP -h 127.0.0.1 -P 3307 -u root --ssl-mode=DISABLED -e "SELECT
 node scripts/harness-validate.mjs
 ```
 
-## 最新：测试预发布 0.1.0-rc4（2026-12-16）
+## 0.1.0-rc4（2026-12-16）
 
 **内容**：开发者预览测试标签，不是即插即用。`rusql-server --version` 打印 `0.1.0-rc4`。`SELECT VERSION()` 仍是 `8.0.33-rusql`。rc3 是上一个标签。议题 [#362](https://github.com/tanbamboo/rusql/issues/362)（M209）和 [#363](https://github.com/tanbamboo/rusql/issues/363)（M210）仍开放，所以这不是 MySQL 8.0 即插即用。
 

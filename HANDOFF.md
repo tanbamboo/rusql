@@ -4,7 +4,7 @@
 |-------|-------|
 | Last updated | 2026-12-17 |
 | Branch | `main` |
-| Next step | `v0.1.0-rc4` release assets are attached: Linux x86_64, Linux aarch64, macOS Apple silicon, macOS Intel, Windows x64, Windows ARM64, and `SHA256SUMS`. https://github.com/tanbamboo/rusql/releases/tag/v0.1.0-rc4. `.github/workflows/release.yml` builds the same set on every later `v*` tag. The publish job sets `GH_REPO` because it does not check out the tree. `VERSION()` stays `8.0.33-rusql`. **#362 (M209) and #363 (M210) stay open.** Ultimate MySQL 8.0 goal is **not** complete. |
+| Next step | `v0.1.0-rc5` is the current developer preview. `rusql-server --version` prints `0.1.0-rc5`. `VERSION()` stays `8.0.33-rusql`. The fundamental checklist is 97 match, 1 difference, 0 gap. The difference is `SHOW INDEX` cardinality. SQLTools and DataGrip can log in, browse objects, and show table records. `.github/workflows/release.yml` attaches binaries when the `v0.1.0-rc5` tag is pushed. **#362 (M209) and #363 (M210) stay open.** Ultimate MySQL 8.0 goal is **not** complete. |
 
 ## Ultimate goal
 
@@ -52,6 +52,7 @@
 
 ## Recent Progress
 
+- **0.1.0-rc5 developer preview** — Workspace version `0.1.0-rc5`. `VERSION()` stays `8.0.33-rusql`. Fundamental suite 97 match, 1 difference, 0 gap. The difference is `SHOW INDEX` primary-key cardinality (`4` on rusql, `3` on this MySQL 8.0.46). SQLTools and DataGrip login, database list, object folders, columns, and Show Table Records are in this tag. **#362 and #363 stay open.** Not a MySQL 8.0 drop-in. Reports: [v0.1.0-rc5-test-report.md](docs/en/reports/v0.1.0-rc5-test-report.md), [fundamental-protocol-suite-2026-12-17-rc5.md](docs/en/reports/fundamental-protocol-suite-2026-12-17-rc5.md).
 - **SQLTools / DataGrip table records** — Show Table Records runs `SELECT *` with `LIMIT`/`OFFSET` and `SELECT count(1) AS total`. `COUNT(1)` returns one row. Indexes under a table use `ORDER BY "name"` on `information_schema.STATISTICS`, including `WHERE 1=1`. `COUNT(column)` still skips NULL. `SELECT * FROM information_schema.STATISTICS` keeps its column list. SBFP-20261217-005. Does **not** complete MySQL 8.0.
 - **SQLTools / DataGrip columns** — Clicking Columns under a table runs `CAST(... AS CHAR CHARACTER SET utf8)` and `CAST(... AS UNSIGNED)`. Those parse. `utf8` / `utf8mb3` are identity conversions, the same as `utf8mb4`. `latin1` stays errno 1115. `SELECT * FROM information_schema.COLUMNS` keeps its previous column list. The list includes another schema when the session database is different. SBFP-20261217-004. Does **not** complete MySQL 8.0.
 - **SQLTools / DataGrip object folders** — Tables and views filter with `UPPER(TABLE_TYPE)`. That call is evaluated as a string function. It is not a functional-index key. `information_schema.TABLES` includes `TABLE_CATALOG` (`def`). Functions and procedures list `information_schema.ROUTINES`, including the driver's parameter-list join. `CREATE INDEX ((UPPER(n)))` stays rejected. SBFP-20261217-003. Does **not** complete MySQL 8.0.

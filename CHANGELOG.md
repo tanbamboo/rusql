@@ -7,6 +7,10 @@ User-friendly summaries and verification steps: [docs/en/release-notes.md](docs/
 
 ## [Unreleased]
 
+## [0.1.0-rc5] - 2026-12-17
+
+Test prerelease. Not a MySQL 8.0 drop-in. `rusql-server --version` prints `0.1.0-rc5`. `VERSION()` stays `8.0.33-rusql`.
+
 ### Fixed
 
 - Show Table Records on a SQLTools or DataGrip table returns that table's rows and `count(1) AS total`. Indexes under the table follow `ORDER BY "name"`. `COUNT(column)` still skips NULL cells. `SELECT * FROM information_schema.STATISTICS` keeps its previous column list.
@@ -19,6 +23,10 @@ User-friendly summaries and verification steps: [docs/en/release-notes.md](docs/
 
 - Agents keep `main` free of direct feature and bugfix commits. A user bug is appended to `docs/user_feedback/bugs.md` and a structured proposal to `docs/sbfp_logs.md`. A feature request is appended to `docs/user_feedback/feats.md` and `docs/sip_logs.md`, and the product specification and related ADRs are updated before the code. Feedback that is not entirely in English is stored as the original text plus an English translation. Workflow: [en](docs/en/workflows/user-feedback.md) · [zh-CN](docs/zh-CN/workflows/user-feedback.md).
 - GitHub Releases for every `v*` tag attach `rusql-server` and `rusql-cli` for Linux x86_64, Linux aarch64, macOS Apple silicon, macOS Intel, Windows x64, and Windows ARM64. Linux archives are statically linked. Windows archives use the static CRT. `SHA256SUMS` is uploaded with the archives. The publish job names the repository because it does not check out the tree. `v0.1.0-rc4` is the first release with these assets: https://github.com/tanbamboo/rusql/releases/tag/v0.1.0-rc4. Workflow: [release.yml](.github/workflows/release.yml).
+
+### Changed
+
+- Workspace version is `0.1.0-rc5`. The fundamental checklist on this tag is [fundamental-protocol-suite-2026-12-17-rc5.md](docs/en/reports/fundamental-protocol-suite-2026-12-17-rc5.md) (97 match, 1 difference, 0 gap). The difference is `SHOW INDEX` cardinality: rusql reports `4` for the primary key, the same text as the rc4 run, and this MySQL 8.0.46 build estimates `3`. Summary: [v0.1.0-rc5-test-report.md](docs/en/reports/v0.1.0-rc5-test-report.md). The rc4 report stays at [fundamental-protocol-suite-2026-12-16-rc4.md](docs/en/reports/fundamental-protocol-suite-2026-12-16-rc4.md) (98 match, 0 difference, 0 gap). Issues #362 and #363 stay open.
 
 ## [0.1.0-rc4] - 2026-12-16
 
@@ -321,7 +329,8 @@ Milestone batch through M9 on `main` (pre-semver tagging; version tracks first p
 
 - Issue loop and PR template require user-guide updates per milestone.
 
-[Unreleased]: https://github.com/tanbamboo/rusql/compare/v0.1.0-rc4...HEAD
+[Unreleased]: https://github.com/tanbamboo/rusql/compare/v0.1.0-rc5...HEAD
+[0.1.0-rc5]: https://github.com/tanbamboo/rusql/compare/v0.1.0-rc4...v0.1.0-rc5
 [0.1.0-rc4]: https://github.com/tanbamboo/rusql/compare/v0.1.0-rc3...v0.1.0-rc4
 [0.1.0-rc3]: https://github.com/tanbamboo/rusql/compare/v0.1.0-rc2...v0.1.0-rc3
 [0.1.0-rc2]: https://github.com/tanbamboo/rusql/compare/v0.1.0...v0.1.0-rc2
