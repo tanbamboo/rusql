@@ -222,8 +222,8 @@
           "sql": "SELECT * FROM information_schema.tables",
           "expect": {
             "type": "rows",
-            "columns": ["TABLE_SCHEMA", "TABLE_NAME", "TABLE_TYPE"],
-            "rows": [["rusql", "desc_t", "BASE TABLE"]]
+            "columns": ["TABLE_CATALOG", "TABLE_SCHEMA", "TABLE_NAME", "TABLE_TYPE"],
+            "rows": [["def", "rusql", "desc_t", "BASE TABLE"]]
           }
         },
         {

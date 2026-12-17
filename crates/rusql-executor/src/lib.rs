@@ -1996,6 +1996,90 @@ pub(crate) fn nested_loop_join(
     Ok((combined_columns, out))
 }
 
+/// SQLTools lists functions and procedures with a left join from
+/// `information_schema.ROUTINES` to a derived `PARAMETERS` aggregate.
+/// The derived side only supplies `args`. An empty argument list is `""`.
+fn try_sqltools_routines_listing(
+    session: &mut Session,
+    select: &sqlparser::ast::Select,
+    from: &sqlparser::ast::TableWithJoins,
+    order_by: Option<&OrderBy>,
+    offset: Option<usize>,
+    limit: Option<usize>,
+) -> Result<Option<QueryResult>, ExecError> {
+    if from.joins.len() != 1 {
+        return Ok(None);
+    }
+    let TableFactor::Table { name, .. } = &from.relation else {
+        return Ok(None);
+    };
+    let key = resolve_object_storage_key(session, name)?;
+    if info_schema::is_information_schema_table(&key) != Some("routines") {
+        return Ok(None);
+    }
+    let join = &from.joins[0];
+    if !matches!(join.relation, TableFactor::Derived { .. }) {
+        return Ok(None);
+    }
+    if !matches!(
+        join.join_operator,
+        JoinOperator::LeftOuter(JoinConstraint::On(_)) | JoinOperator::Inner(JoinConstraint::On(_))
+    ) {
+        return Ok(None);
+    }
+    let mut rows = Vec::new();
+    let mut procedures: Vec<_> = session.catalog.iter_procedures().cloned().collect();
+    procedures.sort_by(|a, b| a.schema.cmp(&b.schema).then_with(|| a.name.cmp(&b.name)));
+    for procedure in procedures {
+        let args = routine_arg_list(procedure.parameters());
+        rows.push(vec![
+            procedure.schema,
+            procedure.name,
+            "PROCEDURE".into(),
+            "NULL".into(),
+            "NULL".into(),
+            args,
+        ]);
+    }
+    let mut functions: Vec<_> = session.catalog.iter_functions().cloned().collect();
+    functions.sort_by(|a, b| a.schema.cmp(&b.schema).then_with(|| a.name.cmp(&b.name)));
+    for function in functions {
+        let return_type = function.return_type.clone();
+        rows.push(vec![
+            function.schema,
+            function.name,
+            "FUNCTION".into(),
+            return_type.clone(),
+            return_type,
+            String::new(),
+        ]);
+    }
+    let scanned = QueryResult::Rows {
+        columns: vec![
+            "ROUTINE_SCHEMA".into(),
+            "ROUTINE_NAME".into(),
+            "ROUTINE_TYPE".into(),
+            "DTD_IDENTIFIER".into(),
+            "DATA_TYPE".into(),
+            "args".into(),
+        ],
+        rows,
+    };
+    Ok(Some(finish_information_schema_select(
+        session, scanned, select, order_by, offset, limit,
+    )?))
+}
+
+fn routine_arg_list<'a>(params: impl Iterator<Item = (u32, &'a str, &'a str, &'a str)>) -> String {
+    let mut items: Vec<_> = params.filter(|(_, _, _, ty)| !ty.is_empty()).collect();
+    items.sort_by_key(|item| item.0);
+    items
+        .into_iter()
+        .map(|(_, _, _, ty)| ty.to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn execute_join_select<E: StorageEngine>(
     engine: &mut E,
     session: &mut Session,
@@ -2005,6 +2089,11 @@ fn execute_join_select<E: StorageEngine>(
     offset: Option<usize>,
     limit: Option<usize>,
 ) -> Result<QueryResult, ExecError> {
+    if let Some(result) =
+        try_sqltools_routines_listing(session, select, from, order_by, offset, limit)?
+    {
+        return Ok(result);
+    }
     if from.joins.len() != 1 {
         return Err(ExecError::Message("only single JOIN supported".into()));
     }
@@ -8099,10 +8188,12 @@ mod tests {
         let results = exec.execute(&mut session, &plans, None).unwrap();
         match &results[0] {
             QueryResult::Rows { columns, rows } => {
-                assert_eq!(columns[0], "TABLE_SCHEMA");
+                assert_eq!(columns[0], "TABLE_CATALOG");
+                assert_eq!(columns[1], "TABLE_SCHEMA");
                 assert_eq!(
                     rows,
                     &vec![vec![
+                        "def".to_string(),
                         "rusql".to_string(),
                         "t".to_string(),
                         "BASE TABLE".to_string(),
@@ -9626,6 +9717,88 @@ mod tests {
         match exec.execute(&mut session, &plans, None) {
             Err(err) => assert!(err.to_string().contains("unknown column 'sql_path'")),
             other => panic!("SQL_PATH stays unknown, got {other:?}"),
+        }
+    }
+
+    /// SQLTools folders under a database: tables, views, functions, procedures.
+    #[test]
+    fn sqltools_tree_folders_list_objects() {
+        use rusql_core::{FunctionMeta, ProcedureMeta, DEFAULT_SCHEMA};
+
+        let mut session = Session::new(1, "root");
+        let mut exec = heap_executor();
+        for sql in [
+            "CREATE TABLE items (id INT)",
+            "CREATE VIEW item_ids AS SELECT id FROM items",
+        ] {
+            exec_ok(&mut exec, &mut session, sql);
+        }
+        session.catalog.create_function(FunctionMeta {
+            schema: DEFAULT_SCHEMA.into(),
+            name: "double_it".into(),
+            return_type: "INT".into(),
+            return_expr: "1".into(),
+        });
+        session.catalog.create_procedure(ProcedureMeta {
+            schema: DEFAULT_SCHEMA.into(),
+            name: "save_item".into(),
+            body: vec!["SELECT 1".into()],
+            parameters: Vec::new(),
+        });
+
+        let tables = "SELECT T.TABLE_NAME AS label, 'connection.table' AS type, T.TABLE_SCHEMA AS \"schema\", T.TABLE_SCHEMA AS \"database\", T.TABLE_CATALOG AS catalog, 0 AS isView FROM INFORMATION_SCHEMA.TABLES AS T WHERE T.TABLE_SCHEMA = 'rusql' AND UPPER(T.TABLE_TYPE) = 'BASE TABLE' ORDER BY T.TABLE_NAME";
+        let (columns, rows) = query_rows(&mut exec, &mut session, tables);
+        assert_eq!(columns[0], "label");
+        assert_eq!(
+            rows,
+            vec![vec![
+                "items".to_string(),
+                "connection.table".to_string(),
+                "rusql".to_string(),
+                "rusql".to_string(),
+                "def".to_string(),
+                "0".to_string(),
+            ]]
+        );
+
+        let views = "SELECT T.TABLE_NAME AS label, 'connection.view' AS type, T.TABLE_SCHEMA AS \"schema\", T.TABLE_SCHEMA AS \"database\", T.TABLE_CATALOG AS catalog, 1 AS isView FROM INFORMATION_SCHEMA.TABLES AS T WHERE T.TABLE_SCHEMA = 'rusql' AND UPPER(T.TABLE_TYPE) = 'VIEW' ORDER BY T.TABLE_NAME";
+        let (_, rows) = query_rows(&mut exec, &mut session, views);
+        assert_eq!(rows[0][0], "item_ids");
+        assert_eq!(rows[0][5], "1");
+        assert_eq!(rows.len(), 1);
+
+        let routines = |kind: &str| {
+            format!(
+                "SELECT 'connection.{kind}' AS \"type\", f.ROUTINE_NAME AS \"name\", f.ROUTINE_NAME AS \"label\", '' AS \"schema\", f.ROUTINE_SCHEMA AS \"database\", f.ROUTINE_NAME AS signature, p.args AS \"args\", f.data_type AS \"resultType\", CONCAT('(', IFNULL(p.args, ''), ')') AS \"detail\", '{kind}' AS \"iconName\", 'NO_CHILD' AS \"childType\" FROM INFORMATION_SCHEMA.ROUTINES AS f LEFT JOIN (SELECT SPECIFIC_SCHEMA, SPECIFIC_NAME, DATA_TYPE AS args FROM INFORMATION_SCHEMA.PARAMETERS WHERE ORDINAL_POSITION > 0) AS p ON p.SPECIFIC_SCHEMA = f.ROUTINE_SCHEMA AND p.SPECIFIC_NAME = f.ROUTINE_NAME WHERE f.routine_schema NOT IN ('information_schema', 'performance_schema', 'mysql', 'sys') AND LOCATE(LOWER(f.ROUTINE_TYPE), 'connection.{kind}') > 0 AND f.ROUTINE_SCHEMA = 'rusql' ORDER BY f.ROUTINE_NAME"
+            )
+        };
+        let (_, rows) = query_rows(&mut exec, &mut session, &routines("function"));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0][1], "double_it");
+        assert_eq!(rows[0][7], "INT");
+        assert_eq!(rows[0][8], "()");
+
+        let (_, rows) = query_rows(&mut exec, &mut session, &routines("procedure"));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0][1], "save_item");
+
+        let err = rusql_sql::validate_functional_index_sql("UPPER(n)").unwrap_err();
+        assert!(
+            err.to_string().contains("UPPER"),
+            "functional index must still reject UPPER, got {err}"
+        );
+    }
+
+    fn query_rows(
+        exec: &mut Executor<HeapEngine>,
+        session: &mut Session,
+        sql: &str,
+    ) -> (Vec<String>, Vec<Row>) {
+        let plans = plan(session, parse(sql).unwrap());
+        let results = exec.execute(session, &plans, None).unwrap();
+        match results.into_iter().next().unwrap() {
+            QueryResult::Rows { columns, rows } => (columns, rows),
+            other => panic!("expected rows for {sql}, got {other:?}"),
         }
     }
 

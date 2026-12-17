@@ -583,6 +583,15 @@ fn lookup_predicate_key(expr: &Expr) -> Result<String, ExecError> {
     if let Ok(name) = expr_column_name(expr) {
         return Ok(name);
     }
+    // Arithmetic such as `n + 1` stays a functional-index key.
+    if let Ok(sql) = validate_functional_index_expression(expr) {
+        return Ok(sql);
+    }
+    // SQLTools filters with `UPPER(TABLE_TYPE)` and `LOCATE(LOWER(ROUTINE_TYPE), …)`.
+    // Those calls are row expressions, not index keys.
+    if matches!(expr, Expr::Function(_)) {
+        return Ok(expr.to_string());
+    }
     validate_functional_index_expression(expr).map_err(|e| ExecError::Message(e.to_string()))
 }
 

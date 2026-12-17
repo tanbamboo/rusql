@@ -454,6 +454,7 @@ fn eval_function(
             let arg = single_arg(row, columns, func, session)?;
             Ok(arg.to_ascii_uppercase())
         }
+        "LOCATE" => eval_locate(row, columns, func, session),
         "DATABASE" | "SCHEMA" => {
             require_no_args(func)?;
             let db = session
@@ -2324,6 +2325,45 @@ fn function_args(
             "unsupported function arguments: {other:?}"
         ))),
     }
+}
+
+/// MySQL `LOCATE(substr, str[, pos])`. Position is 1-based. Missing is `0`.
+fn eval_locate(
+    row: &Row,
+    columns: &[String],
+    func: &Function,
+    session: Option<&Session>,
+) -> Result<String, ExecError> {
+    let args = function_args(row, columns, func, session)?;
+    if args.len() < 2 || args.len() > 3 {
+        return Err(ExecError::Message(
+            "LOCATE requires two or three arguments".into(),
+        ));
+    }
+    let start = if args.len() == 3 {
+        let pos: i64 = args[2]
+            .parse()
+            .map_err(|_| ExecError::Message("LOCATE position is not an integer".into()))?;
+        if pos < 1 {
+            return Ok("0".into());
+        }
+        pos as usize
+    } else {
+        1
+    };
+    let needle = args[0].to_ascii_lowercase();
+    let haystack = args[1].to_ascii_lowercase();
+    if needle.is_empty() {
+        return Ok(start.to_string());
+    }
+    let start0 = start - 1;
+    if start0 > haystack.len() {
+        return Ok("0".into());
+    }
+    Ok(haystack[start0..]
+        .find(&needle)
+        .map(|index| (index + start).to_string())
+        .unwrap_or_else(|| "0".into()))
 }
 
 fn single_arg(

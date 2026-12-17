@@ -28,7 +28,9 @@ const SHOW_COLLATION_COLUMNS: [&str; 7] = [
 
 const DESCRIBE_COLUMNS: [&str; 6] = ["Field", "Type", "Null", "Key", "Default", "Extra"];
 
-const INFO_TABLES_COLUMNS: [&str; 3] = ["TABLE_SCHEMA", "TABLE_NAME", "TABLE_TYPE"];
+/// MySQL 8.0 `TABLES` subset. `TABLE_CATALOG` is always `def`.
+const INFO_TABLES_COLUMNS: [&str; 4] =
+    ["TABLE_CATALOG", "TABLE_SCHEMA", "TABLE_NAME", "TABLE_TYPE"];
 
 const INFO_COLUMNS_COLUMNS: [&str; 11] = [
     "TABLE_SCHEMA",
@@ -391,7 +393,7 @@ pub fn scan_information_schema_tables<E: StorageEngine>(
             } else {
                 "BASE TABLE"
             };
-            vec![schema.into(), t, kind.into()]
+            vec!["def".into(), schema.into(), t, kind.into()]
         })
         .collect();
     QueryResult::Rows {
@@ -1780,25 +1782,25 @@ pub fn scan_innodb_info_schema(kind: &str) -> QueryResult {
 }
 
 pub fn is_information_schema_table(name: &str) -> Option<&'static str> {
-    match name {
-        "information_schema.tables" | "information_schema.TABLES" => Some("tables"),
-        "information_schema.columns" | "information_schema.COLUMNS" => Some("columns"),
-        "information_schema.SCHEMATA" | "information_schema.schemata" => Some("schemata"),
-        "information_schema.STATISTICS" | "information_schema.statistics" => Some("statistics"),
-        "information_schema.VIEWS" | "information_schema.views" => Some("views"),
-        "information_schema.KEY_COLUMN_USAGE" | "information_schema.key_column_usage" => {
-            Some("key_column_usage")
-        }
-        "information_schema.TABLE_CONSTRAINTS" | "information_schema.table_constraints" => {
-            Some("table_constraints")
-        }
-        "information_schema.ROUTINES" | "information_schema.routines" => Some("routines"),
-        "information_schema.PARAMETERS" | "information_schema.parameters" => Some("parameters"),
-        "information_schema.TRIGGERS" | "information_schema.triggers" => Some("triggers"),
-        "information_schema.EVENTS" | "information_schema.events" => Some("events"),
-        "information_schema.PROCESSLIST" | "information_schema.processlist" => Some("processlist"),
-        _ => None,
+    let (schema, table) = name.split_once('.')?;
+    if !schema.eq_ignore_ascii_case("information_schema") {
+        return None;
     }
+    Some(match table {
+        t if t.eq_ignore_ascii_case("tables") => "tables",
+        t if t.eq_ignore_ascii_case("columns") => "columns",
+        t if t.eq_ignore_ascii_case("schemata") => "schemata",
+        t if t.eq_ignore_ascii_case("statistics") => "statistics",
+        t if t.eq_ignore_ascii_case("views") => "views",
+        t if t.eq_ignore_ascii_case("key_column_usage") => "key_column_usage",
+        t if t.eq_ignore_ascii_case("table_constraints") => "table_constraints",
+        t if t.eq_ignore_ascii_case("routines") => "routines",
+        t if t.eq_ignore_ascii_case("parameters") => "parameters",
+        t if t.eq_ignore_ascii_case("triggers") => "triggers",
+        t if t.eq_ignore_ascii_case("events") => "events",
+        t if t.eq_ignore_ascii_case("processlist") => "processlist",
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
@@ -2024,10 +2026,12 @@ mod tests {
         .unwrap();
         let session = rusql_core::Session::new(1, "root");
         match scan_information_schema_tables(&eng, &session, DEFAULT_SCHEMA) {
-            QueryResult::Rows { rows, .. } => {
+            QueryResult::Rows { columns, rows } => {
+                assert_eq!(columns[0], "TABLE_CATALOG");
                 assert_eq!(
                     rows,
                     vec![vec![
+                        "def".to_string(),
                         "rusql".to_string(),
                         "a".to_string(),
                         "BASE TABLE".to_string(),
