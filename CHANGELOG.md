@@ -9,6 +9,7 @@ User-friendly summaries and verification steps: [docs/en/release-notes.md](docs/
 
 ### Fixed
 
+- Expanding a VS Code SQLTools or DataGrip MySQL connection lists databases. `information_schema.SCHEMATA` includes `CATALOG_NAME` (`def` for every schema). The driver's database list, including its string literals and `ORDER BY schema_name <> …`, succeeds. `SQL_PATH` and `DEFAULT_ENCRYPTION` stay unknown columns.
 - A successful `caching_sha2_password` login is one OK packet. rusql no longer sends `AuthMoreData` (`0x01 0x03`) before that OK. Clients that do not set `CLIENT_DEPRECATE_EOF`, including VS Code SQLTools and the DataGrip MySQL driver (mysql2), also receive the EOF packet between column definitions and rows, so `SELECT 1` returns. RSA full auth still starts with `0x01 0x04`. Clients that set `CLIENT_DEPRECATE_EOF` keep the same result packets as before.
 
 ### Added

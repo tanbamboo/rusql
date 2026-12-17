@@ -52,7 +52,7 @@ cargo run -p rusql-server -- --port 3307 --data-dir ./rusql-data
 
 ### 可选密码验证
 
-默认握手插件为 `caching_sha2_password`（MySQL 8）。登录成功时服务器只回一个 OK 包，不会先发 `AuthMoreData`（`0x01 0x03`）。因此 VS Code SQLTools 和 DataGrip 的 MySQL 驱动（mysql2）可以在关闭 SSL 时连上。`--auth-password` 启用密码校验。
+默认握手插件为 `caching_sha2_password`（MySQL 8）。登录成功时服务器只回一个 OK 包，不会先发 `AuthMoreData`（`0x01 0x03`）。因此 VS Code SQLTools 和 DataGrip 的 MySQL 驱动（mysql2）可以在关闭 SSL 时连上。展开该连接会列出数据库：`information_schema.SCHEMATA` 含 `CATALOG_NAME`（每个库都是 `def`）。`--auth-password` 启用密码校验。
 
 ```bash
 cargo run -p rusql-server -- --port 3307 --auth-password 你的密码
@@ -976,7 +976,7 @@ SELECT SCHEMA_NAME, DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME
   FROM information_schema.SCHEMATA;
 ```
 
-`CREATE DATABASE … CHARACTER SET … COLLATE …` 会持久化每个库的字符集/排序规则。`CHARSET` 为同义词；任一子句前的 `DEFAULT` 可选。省略子句时保持 rusql 默认值（`utf8mb4` / `utf8mb4_unicode_ci`）。支持的排序规则为 `utf8mb4_unicode_ci` 与 `utf8mb4_0900_ai_ci`。未知字符集为 errno 1115；未知排序规则为 errno 1273。`SHOW CREATE DATABASE` / `SHOW CREATE SCHEMA` 使用目录（M91 列名不变）。这不是 `ALTER DATABASE … CHARACTER SET`，也不覆盖全部 MySQL 字符集。
+`CREATE DATABASE … CHARACTER SET … COLLATE …` 会持久化每个库的字符集/排序规则。`CHARSET` 为同义词；任一子句前的 `DEFAULT` 可选。省略子句时保持 rusql 默认值（`utf8mb4` / `utf8mb4_unicode_ci`）。支持的排序规则为 `utf8mb4_unicode_ci` 与 `utf8mb4_0900_ai_ci`。未知字符集为 errno 1115；未知排序规则为 errno 1273。`SHOW CREATE DATABASE` / `SHOW CREATE SCHEMA` 使用目录（M91 列名不变）。`information_schema.SCHEMATA` 还包含 `CATALOG_NAME`，每个库的值都是 `def`。`SQL_PATH` 和 `DEFAULT_ENCRYPTION` 仍然是未知列。这不是 `ALTER DATABASE … CHARACTER SET`，也不覆盖全部 MySQL 字符集。
 
 ```bash
 cargo test -p rusql-sql create_database

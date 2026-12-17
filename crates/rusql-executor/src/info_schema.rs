@@ -44,7 +44,10 @@ const INFO_COLUMNS_COLUMNS: [&str; 11] = [
     "COLUMN_KEY",
 ];
 
-const INFO_SCHEMATA_COLUMNS: [&str; 3] = [
+/// MySQL 8.0 `SCHEMATA` subset. `CATALOG_NAME` is always `def`.
+/// `SQL_PATH` and `DEFAULT_ENCRYPTION` are not in this subset.
+const INFO_SCHEMATA_COLUMNS: [&str; 4] = [
+    "CATALOG_NAME",
     "SCHEMA_NAME",
     "DEFAULT_CHARACTER_SET_NAME",
     "DEFAULT_COLLATION_NAME",
@@ -627,7 +630,8 @@ pub fn scan_information_schema_schemata<E: StorageEngine>(engine: &E) -> QueryRe
             let (charset, collation) = engine
                 .database_charset_collation(&schema)
                 .unwrap_or_else(|| (DEFAULT_CHARSET.into(), DEFAULT_COLLATION.into()));
-            vec![schema, charset, collation]
+            // MySQL reports one catalog, `def`, for every schema.
+            vec!["def".into(), schema, charset, collation]
         })
         .collect();
     QueryResult::Rows {
@@ -1977,8 +1981,14 @@ mod tests {
         .unwrap();
 
         match scan_information_schema_schemata(&eng) {
-            QueryResult::Rows { rows, .. } => {
-                let names: Vec<&str> = rows.iter().map(|r| r[0].as_str()).collect();
+            QueryResult::Rows { columns, rows } => {
+                assert_eq!(columns[0], "CATALOG_NAME");
+                assert!(rows.iter().all(|r| r[0] == "def"));
+                let schema_idx = columns
+                    .iter()
+                    .position(|c| c == "SCHEMA_NAME")
+                    .expect("SCHEMA_NAME");
+                let names: Vec<&str> = rows.iter().map(|r| r[schema_idx].as_str()).collect();
                 assert_eq!(names, vec!["mysql", "performance_schema", "rusql", "sys"]);
             }
             _ => panic!("expected rows"),

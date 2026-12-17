@@ -8,7 +8,15 @@
 
 ## 未发布
 
-**内容**：VS Code SQLTools 和 DataGrip 的 MySQL 驱动（mysql2）可以登录并执行查询。`caching_sha2_password` 握手成功时只回一个 OK 包。rusql 不会在 OK 之前发送 `AuthMoreData`（`0x01 0x03`）。mysql2 把这个字节当成插件续传，在没有认证插件实例时会以 `AuthPluginMoreData received but no auth plugin instance found` 中断。这个驱动不设置 `CLIENT_DEPRECATE_EOF`，因此结果集现在会在列定义和行之间带上 EOF 包。驱动关于 `authProtocol` 和 `enableSsl` 的警告是未使用的选项。RSA 完整认证仍然以 `0x01 0x04` 开始。已经设置 `CLIENT_DEPRECATE_EOF` 的客户端看到的结果包与以前相同。
+**内容**：点击 VS Code SQLTools 或 DataGrip 的 MySQL 连接会列出数据库。驱动从 `information_schema.SCHEMATA` 读取 `catalog_name`。这一列对每个库都是 `def`，也就是 MySQL 的目录名。同一条语句里的字符串字面量和 `ORDER BY schema_name <> '<database>'` 可以执行。`SQL_PATH` 和 `DEFAULT_ENCRYPTION` 仍然是未知列。
+
+```bash
+cargo test -p rusql-executor sqltools_schemata_catalog_name_lists_databases
+```
+
+重新编译服务器，再次连接，然后点击该连接。树里应出现你的数据库。除非连接里指定了这些名字，`mysql`、`performance_schema`、`sys` 和 `information_schema` 仍会被驱动自己滤掉。
+
+**另外**：VS Code SQLTools 和 DataGrip 的 MySQL 驱动（mysql2）可以登录并执行查询。`caching_sha2_password` 握手成功时只回一个 OK 包。rusql 不会在 OK 之前发送 `AuthMoreData`（`0x01 0x03`）。mysql2 把这个字节当成插件续传，在没有认证插件实例时会以 `AuthPluginMoreData received but no auth plugin instance found` 中断。这个驱动不设置 `CLIENT_DEPRECATE_EOF`，因此结果集现在会在列定义和行之间带上 EOF 包。驱动关于 `authProtocol` 和 `enableSsl` 的警告是未使用的选项。RSA 完整认证仍然以 `0x01 0x04` 开始。已经设置 `CLIENT_DEPRECATE_EOF` 的客户端看到的结果包与以前相同。
 
 ```bash
 cargo run -p rusql-server -- --port 3307 --data-dir ./rusql-data
