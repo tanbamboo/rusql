@@ -12,6 +12,8 @@ use std::collections::HashMap;
 #[derive(Debug, Clone)]
 enum AggFn {
     CountStar,
+    /// `COUNT(NULL)`: the argument is never a row value.
+    CountNone,
     CountCol(String),
     Sum(String),
     Min(String),
@@ -169,7 +171,13 @@ fn parse_agg_fn(expr: &Expr) -> Result<Option<AggFn>, ExecError> {
             let arg = single_function_arg(func)?;
             Ok(Some(match arg {
                 FunctionArgExpr::Wildcard => AggFn::CountStar,
-                FunctionArgExpr::Expr(inner) => AggFn::CountCol(expr_column_name(&inner)?),
+                FunctionArgExpr::Expr(inner) => match count_literal(&inner) {
+                    // `COUNT(1)` and other non-NULL literals count every row.
+                    Some(true) => AggFn::CountStar,
+                    // `COUNT(NULL)` is always zero.
+                    Some(false) => AggFn::CountNone,
+                    None => AggFn::CountCol(expr_column_name(&inner)?),
+                },
                 other => {
                     return Err(ExecError::Message(format!(
                         "unsupported COUNT argument: {other:?}"
@@ -231,6 +239,7 @@ fn single_function_arg(func: &Function) -> Result<FunctionArgExpr, ExecError> {
 fn compute_agg(func: &AggFn, rows: &[Row], table_columns: &[String]) -> Result<String, ExecError> {
     match func {
         AggFn::CountStar => Ok(rows.len().to_string()),
+        AggFn::CountNone => Ok("0".into()),
         AggFn::CountCol(col) => {
             let idx = column_index(table_columns, col)?;
             let n = rows.iter().filter(|r| !r[idx].is_empty()).count();
@@ -428,6 +437,20 @@ fn column_index(columns: &[String], name: &str) -> Result<usize, ExecError> {
         .ok_or_else(|| ExecError::Message(format!("unknown column '{name}'")))
 }
 
+/// `Some(true)` counts every row. `Some(false)` is `COUNT(NULL)`.
+fn count_literal(expr: &Expr) -> Option<bool> {
+    match expr {
+        Expr::Value(sqlparser::ast::Value::Null) => Some(false),
+        Expr::Value(sqlparser::ast::Value::Number(_, _))
+        | Expr::Value(sqlparser::ast::Value::SingleQuotedString(_))
+        | Expr::Value(sqlparser::ast::Value::DoubleQuotedString(_))
+        | Expr::Value(sqlparser::ast::Value::HexStringLiteral(_))
+        | Expr::Value(sqlparser::ast::Value::NationalStringLiteral(_)) => Some(true),
+        Expr::Nested(inner) => count_literal(inner),
+        _ => None,
+    }
+}
+
 fn expr_column_name(expr: &Expr) -> Result<String, ExecError> {
     match expr {
         Expr::Identifier(id) => Ok(id.value.clone()),
@@ -451,6 +474,7 @@ fn object_name_last(name: &ObjectName) -> Result<String, ExecError> {
 fn agg_display_name(func: &AggFn) -> String {
     match func {
         AggFn::CountStar => "COUNT(*)".into(),
+        AggFn::CountNone => "COUNT(NULL)".into(),
         AggFn::CountCol(c) => format!("COUNT({c})"),
         AggFn::Sum(c) => format!("SUM({c})"),
         AggFn::Min(c) => format!("MIN({c})"),

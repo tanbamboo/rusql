@@ -67,6 +67,8 @@ pub(crate) enum Predicate {
         columns: Vec<String>,
         query: FulltextQuery,
     },
+    /// Both sides are non-NULL literals, such as `1 = 1`.
+    Const(bool),
 }
 
 /// Boolean `MATCH` or a modifier this slice rejects after the index check.
@@ -251,6 +253,9 @@ pub(crate) fn row_matches_predicate(row: &Row, columns: &[String], pred: &Predic
 }
 
 fn parse_predicate(expr: &Expr) -> Result<Predicate, ExecError> {
+    if let Some(value) = const_comparison(expr) {
+        return Ok(Predicate::Const(value));
+    }
     match expr {
         Expr::IsNull(inner) => Ok(Predicate::IsNull {
             column: expr_column_name(inner)?,
@@ -488,6 +493,7 @@ fn row_matches_predicate_impl(
             };
             matched ^ *negated
         }
+        Predicate::Const(value) => *value,
         Predicate::InSubquery { .. } | Predicate::Exists { .. } => false,
         Predicate::Fulltext {
             columns: match_columns,
@@ -499,6 +505,33 @@ fn row_matches_predicate_impl(
             let text = match_document(row, columns, match_columns);
             boolean_query_matches(&text, query)
         }
+    }
+}
+
+fn const_comparison(expr: &Expr) -> Option<bool> {
+    let Expr::BinaryOp { left, op, right } = expr else {
+        return None;
+    };
+    let left = non_null_literal(left)?;
+    let right = non_null_literal(right)?;
+    let op = match op {
+        BinaryOperator::Eq => CompareOp::Eq,
+        BinaryOperator::NotEq => CompareOp::NotEq,
+        BinaryOperator::Lt => CompareOp::Lt,
+        BinaryOperator::LtEq => CompareOp::LtEq,
+        BinaryOperator::Gt => CompareOp::Gt,
+        BinaryOperator::GtEq => CompareOp::GtEq,
+        _ => return None,
+    };
+    Some(compare_values(&left, op, &right, DEFAULT_COLLATION))
+}
+
+fn non_null_literal(expr: &Expr) -> Option<String> {
+    match expr {
+        Expr::Value(Value::Number(n, _)) => Some(n.clone()),
+        Expr::Value(Value::SingleQuotedString(s) | Value::DoubleQuotedString(s)) => Some(s.clone()),
+        Expr::Nested(inner) => non_null_literal(inner),
+        _ => None,
     }
 }
 

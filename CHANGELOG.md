@@ -9,6 +9,7 @@ User-friendly summaries and verification steps: [docs/en/release-notes.md](docs/
 
 ### Fixed
 
+- Show Table Records on a SQLTools or DataGrip table returns that table's rows and `count(1) AS total`. Indexes under the table follow `ORDER BY "name"`. `COUNT(column)` still skips NULL cells. `SELECT * FROM information_schema.STATISTICS` keeps its previous column list.
 - Clicking Columns under a SQLTools or DataGrip table lists that table's columns. `CAST(expr AS CHAR CHARACTER SET utf8)` and `utf8mb3` are an identity conversion, the same as `utf8mb4`. `CAST(expr AS UNSIGNED)` returns the integer text. `CONVERT(expr, CHAR)` does too. `latin1` stays errno 1115. `SELECT * FROM information_schema.COLUMNS` keeps its previous column list.
 - Clicking Tables, Views, Functions, or Procedures under a SQLTools or DataGrip database lists those objects. `UPPER(TABLE_TYPE)` and `LOCATE` in that filter are string functions, not functional-index keys. `information_schema.TABLES` includes `TABLE_CATALOG` (`def`). `CREATE INDEX ((UPPER(n)))` is still rejected.
 - Expanding a VS Code SQLTools or DataGrip MySQL connection lists databases. `information_schema.SCHEMATA` includes `CATALOG_NAME` (`def` for every schema). The driver's database list, including its string literals and `ORDER BY schema_name <> …`, succeeds. `SQL_PATH` and `DEFAULT_ENCRYPTION` stay unknown columns.

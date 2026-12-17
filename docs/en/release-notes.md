@@ -8,7 +8,15 @@ What landed on `main` and how to verify it. For day-to-day usage see [user-guide
 
 ## Unreleased
 
-**What**: Clicking Columns under a SQLTools or DataGrip table lists that table's columns. The driver selects `CAST(UPPER(CONCAT(...)) AS CHAR CHARACTER SET utf8)` and `CAST(CHARACTER_MAXIMUM_LENGTH AS UNSIGNED)`. Those casts parse. `utf8` and `utf8mb3` are an identity conversion, the same as `utf8mb4`, with no three-byte truncation. `CONVERT(expr, CHAR)` returns the expression text. `CAST(expr AS CHAR CHARACTER SET latin1)` stays errno 1115. `SELECT * FROM information_schema.COLUMNS` keeps its previous column list. The listing still works when the session schema is not the table's schema.
+**What**: Show Table Records on a SQLTools or DataGrip table returns that table's rows. The driver runs `SELECT * … LIMIT n OFFSET m` and `SELECT count(1) AS total` together, then reads `total`. An empty table still returns one count row. Indexes under the table use `ORDER BY "name"` on `information_schema.STATISTICS`. `COUNT(column)` still skips NULL cells. `SELECT * FROM information_schema.STATISTICS` keeps its previous column list.
+
+```bash
+cargo test -p rusql-executor sqltools_show_records_and_indexes
+```
+
+Rebuild the server and click Show Table Records on the table. The rows should appear, including when the connection's database is not the table's database. An empty table shows zero records.
+
+**Also**: Clicking Columns under a SQLTools or DataGrip table lists that table's columns. The driver selects `CAST(UPPER(CONCAT(...)) AS CHAR CHARACTER SET utf8)` and `CAST(CHARACTER_MAXIMUM_LENGTH AS UNSIGNED)`. Those casts parse. `utf8` and `utf8mb3` are an identity conversion, the same as `utf8mb4`, with no three-byte truncation. `CONVERT(expr, CHAR)` returns the expression text. `CAST(expr AS CHAR CHARACTER SET latin1)` stays errno 1115. `SELECT * FROM information_schema.COLUMNS` keeps its previous column list. The listing still works when the session schema is not the table's schema.
 
 ```bash
 cargo test -p rusql-executor sqltools_columns_under_table

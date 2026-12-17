@@ -1019,7 +1019,6 @@ pub fn scan_information_schema_statistics<E: StorageEngine>(
     engine: &E,
     session: &Session,
 ) -> Result<QueryResult, ExecError> {
-    let schema = session.database.clone();
     let mut rows = Vec::new();
     let mut tables = engine.table_names();
     tables.sort();
@@ -1028,6 +1027,11 @@ pub fn scan_information_schema_statistics<E: StorageEngine>(
             ExecError::Storage(rusql_storage::StorageError::table_not_found(&table))
         })?;
         let display_name = meta.name.clone();
+        let schema = if meta.schema.is_empty() {
+            session.database.clone()
+        } else {
+            meta.schema.clone()
+        };
         let table_indexes: Vec<_> = engine
             .index_metas()
             .into_iter()
