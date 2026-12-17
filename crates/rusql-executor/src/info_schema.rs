@@ -623,6 +623,137 @@ pub fn scan_information_schema_columns<E: StorageEngine>(
     })
 }
 
+const SQLTOOLS_COLUMNS_EXTRA: [&str; 6] = [
+    "TABLE_CATALOG",
+    "CHARACTER_MAXIMUM_LENGTH",
+    "DATETIME_PRECISION",
+    "NUMERIC_PRECISION",
+    "NUMERIC_SCALE",
+    "REFERENCED_COLUMN_NAME",
+];
+
+/// Column rows for the SQLTools `fetchColumns` join.
+///
+/// The extra cells are not part of `SELECT * FROM information_schema.COLUMNS`.
+/// `TABLE_CATALOG` is `def`. Length and precision are empty when MySQL would
+/// report NULL. `REFERENCED_COLUMN_NAME` comes from the table's foreign keys.
+pub fn scan_sqltools_column_listing<E: StorageEngine>(
+    engine: &E,
+    session: &Session,
+) -> Result<QueryResult, ExecError> {
+    let all_indexes = engine.index_metas();
+    let mut schemas = engine.list_databases();
+    schemas.sort();
+    let mut rows = Vec::new();
+    for schema in schemas {
+        let mut names = engine.table_names_in(&schema);
+        names.sort();
+        for table in names {
+            let key = table_storage_key(&schema, &table);
+            let meta = session.catalog.get_table(&key).cloned().ok_or_else(|| {
+                ExecError::Storage(rusql_storage::StorageError::table_not_found(&table))
+            })?;
+            let table_indexes: Vec<IndexMeta> = all_indexes
+                .iter()
+                .filter(|idx| {
+                    idx.table.eq_ignore_ascii_case(&table) || idx.table.eq_ignore_ascii_case(&key)
+                })
+                .cloned()
+                .collect();
+            let mut unique_index_names = unique_constraints_for(&key);
+            unique_index_names.sort();
+            for (i, col) in meta.columns.iter().enumerate() {
+                let mut row = information_schema_column_row(
+                    &schema,
+                    &table,
+                    i + 1,
+                    col,
+                    &meta,
+                    &table_indexes,
+                    &unique_index_names,
+                );
+                let (char_len, dt_prec, num_prec, num_scale) = column_numeric_attrs(&col.data_type);
+                row.push("def".into());
+                row.push(char_len);
+                row.push(dt_prec);
+                row.push(num_prec);
+                row.push(num_scale);
+                row.push(referenced_column_name(&meta, &col.name));
+                rows.push(row);
+            }
+        }
+    }
+    let mut columns: Vec<String> = INFO_COLUMNS_COLUMNS
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect();
+    columns.extend(SQLTOOLS_COLUMNS_EXTRA.iter().map(|s| (*s).to_string()));
+    Ok(QueryResult::Rows { columns, rows })
+}
+
+fn column_numeric_attrs(data_type: &str) -> (String, String, String, String) {
+    let base = data_type_name(data_type);
+    let nums = numeric_type_params(data_type);
+    let char_len = match base.as_str() {
+        "char" | "varchar" | "binary" | "varbinary" => {
+            nums.first().map(|n| n.to_string()).unwrap_or_default()
+        }
+        _ => String::new(),
+    };
+    let dt_prec = match base.as_str() {
+        "datetime" | "timestamp" | "time" => {
+            nums.first().map(|n| n.to_string()).unwrap_or_default()
+        }
+        _ => String::new(),
+    };
+    let (num_prec, num_scale) = match base.as_str() {
+        "decimal" | "numeric" => {
+            let precision = nums.first().copied().unwrap_or(10).to_string();
+            let scale = nums.get(1).copied().unwrap_or(0).to_string();
+            (precision, scale)
+        }
+        _ => (String::new(), String::new()),
+    };
+    (char_len, dt_prec, num_prec, num_scale)
+}
+
+fn numeric_type_params(data_type: &str) -> Vec<u32> {
+    let Some(open) = data_type.find('(') else {
+        return Vec::new();
+    };
+    let Some(close) = data_type.rfind(')') else {
+        return Vec::new();
+    };
+    if close <= open {
+        return Vec::new();
+    }
+    let inner = &data_type[open + 1..close];
+    if inner.contains('\'') || inner.contains('"') {
+        return Vec::new();
+    }
+    inner
+        .split(',')
+        .filter_map(|part| part.trim().parse().ok())
+        .collect()
+}
+
+fn referenced_column_name(meta: &TableMeta, column: &str) -> String {
+    for fk in &meta.foreign_keys {
+        if let Some(pos) = fk
+            .columns
+            .iter()
+            .position(|name| name.eq_ignore_ascii_case(column))
+        {
+            if let Some(name) = fk.referenced_columns.get(pos) {
+                if !name.is_empty() {
+                    return name.clone();
+                }
+            }
+        }
+    }
+    String::new()
+}
+
 /// `SELECT * FROM information_schema.SCHEMATA`
 pub fn scan_information_schema_schemata<E: StorageEngine>(engine: &E) -> QueryResult {
     let rows: Vec<Row> = engine

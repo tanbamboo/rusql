@@ -57,9 +57,15 @@ impl Collation {
 /// Default character set for schemas (rusql catalog default).
 pub const DEFAULT_CHARSET: &str = "utf8mb4";
 
-/// Whether `name` is a charset accepted for `CONVERT(… USING …)` / charset `CAST` (M139).
+/// Whether `name` is a charset accepted for `CONVERT(… USING …)` / charset `CAST`.
+///
+/// `utf8` and `utf8mb3` are identity aliases of `utf8mb4` for this conversion.
+/// rusql does not truncate to three bytes and does not transcode `latin1`.
 pub fn is_supported_character_set_name(name: &str) -> bool {
-    name.eq_ignore_ascii_case(DEFAULT_CHARSET)
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "utf8mb4" | "utf8" | "utf8mb3"
+    )
 }
 
 /// Default collation for utf8mb4 string columns (rusql catalog default; MySQL 8.0 uses `utf8mb4_0900_ai_ci`).
@@ -238,9 +244,11 @@ mod tests {
     }
 
     #[test]
-    fn supported_character_set_name_utf8mb4_only() {
+    fn supported_character_set_name_accepts_utf8_alias() {
         assert!(is_supported_character_set_name("utf8mb4"));
         assert!(is_supported_character_set_name("UTF8MB4"));
+        assert!(is_supported_character_set_name("utf8"));
+        assert!(is_supported_character_set_name("utf8mb3"));
         assert!(!is_supported_character_set_name("latin1"));
     }
 }

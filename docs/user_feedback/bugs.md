@@ -71,3 +71,13 @@ Request connection/GetChildrenForTreeItemRequest failed with message: unknown co
 now click the connection, it shows database 'rusql', and there are tables, views, functions and procedures. click any one of these, got error message: 
 
 Request connection/GetChildrenForTreeItemRequest failed with message: Unknown function 'UPPER' in functional index
+
+## 2026-12-17T11:53:00+08:00
+
+**Source**: chat
+
+**Raw**:
+
+after create database 'appdb' and table 'users' under database appdb, click Columns of table 'users', got error messages: 
+
+Request connection/GetChildrenForTreeItemRequest failed with message: You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'CHARACTER SET utf8) AS "detail", C.TABLE_CATALOG AS "catalog", C.TABLE_SCHEMA AS' at line 1

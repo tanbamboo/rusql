@@ -366,7 +366,292 @@ pub fn parse(sql: &str) -> Result<Vec<Statement>, SqlError> {
     let sql = alter_index::rewrite_alter_index_ddl(&sql);
     let sql = rename_table_multi::rewrite_rename_table_multi(&sql)?;
     let sql = spatial_srid::rewrite_spatial_column_srid(&sql);
+    let sql = rewrite_mysql_cast_syntax(&sql).unwrap_or(sql);
     parse_dialect(&sql)
+}
+
+/// SQLTools lists columns with `CAST(expr AS CHAR CHARACTER SET utf8)` and
+/// `CAST(expr AS UNSIGNED)`. sqlparser accepts `CONVERT(expr, CHAR CHARACTER SET …)`
+/// and `CAST(expr AS BIGINT)`, and it rejects those two CAST targets.
+fn rewrite_mysql_cast_syntax(sql: &str) -> Option<String> {
+    let unsigned = rewrite_cast_as_unsigned(sql);
+    let base = unsigned.as_deref().unwrap_or(sql);
+    match rewrite_cast_char_charset(base) {
+        Some(rewritten) => Some(rewritten),
+        None => unsigned,
+    }
+}
+
+fn rewrite_cast_as_unsigned(sql: &str) -> Option<String> {
+    let lower = sql.to_ascii_lowercase();
+    let bytes = sql.as_bytes();
+    let mut out = String::with_capacity(sql.len());
+    let mut i = 0;
+    let mut changed = false;
+    while i < sql.len() {
+        if let Some(end) = skip_sql_comment(sql, i) {
+            out.push_str(&sql[i..end]);
+            i = end;
+            continue;
+        }
+        if matches!(bytes.get(i), Some(b'\'' | b'"' | b'`')) {
+            let end = end_sql_quoted(sql, i);
+            out.push_str(&sql[i..end]);
+            i = end;
+            continue;
+        }
+        if let Some(end) = match_as_unsigned(&lower, i) {
+            out.push_str(" AS BIGINT");
+            i = end;
+            changed = true;
+            continue;
+        }
+        let ch = sql[i..].chars().next().unwrap_or('\u{FFFD}');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    changed.then_some(out)
+}
+
+fn rewrite_cast_char_charset(sql: &str) -> Option<String> {
+    let once = rewrite_cast_char_charset_once(sql)?;
+    Some(rewrite_cast_char_charset(&once).unwrap_or(once))
+}
+
+fn rewrite_cast_char_charset_once(sql: &str) -> Option<String> {
+    let lower = sql.to_ascii_lowercase();
+    let bytes = sql.as_bytes();
+    let mut out = String::with_capacity(sql.len());
+    let mut i = 0;
+    let mut changed = false;
+    while i < sql.len() {
+        if let Some(end) = skip_sql_comment(sql, i) {
+            out.push_str(&sql[i..end]);
+            i = end;
+            continue;
+        }
+        if matches!(bytes.get(i), Some(b'\'' | b'"' | b'`')) {
+            let end = end_sql_quoted(sql, i);
+            out.push_str(&sql[i..end]);
+            i = end;
+            continue;
+        }
+        if word_at(&lower, i, "cast") {
+            if let Some((text, consumed)) = rewrite_one_cast_charset(sql, &lower, i) {
+                out.push_str(&text);
+                i += consumed;
+                changed = true;
+                continue;
+            }
+        }
+        let ch = sql[i..].chars().next().unwrap_or('\u{FFFD}');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    changed.then_some(out)
+}
+
+fn rewrite_one_cast_charset(sql: &str, lower: &str, i: usize) -> Option<(String, usize)> {
+    let bytes = sql.as_bytes();
+    let mut j = i + 4;
+    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+        j += 1;
+    }
+    if bytes.get(j) != Some(&b'(') {
+        return None;
+    }
+    let open = j;
+    let close = matching_paren(sql, open)?;
+    let as_at = last_as_at_depth_one(sql, lower, open, close)?;
+    let type_start = skip_ascii_ws(sql.as_bytes(), as_at + 2, close);
+    if !cast_char_charset_target(lower, type_start, close) {
+        return None;
+    }
+    let expr = sql[open + 1..as_at].trim();
+    let ty = sql[type_start..close].trim();
+    let rewritten = format!("CONVERT({expr}, {ty})");
+    Some((rewritten, close + 1 - i))
+}
+
+fn cast_char_charset_target(lower: &str, mut i: usize, close: usize) -> bool {
+    let bytes = lower.as_bytes();
+    if word_at(lower, i, "character") {
+        i += "character".len();
+    } else if word_at(lower, i, "char") {
+        i += "char".len();
+    } else {
+        return false;
+    }
+    i = skip_ascii_ws(bytes, i, close);
+    if word_at(lower, i, "varying") {
+        return false;
+    }
+    if i < close && bytes[i] == b'(' {
+        let Some(end) = matching_paren(lower, i) else {
+            return false;
+        };
+        if end >= close {
+            return false;
+        }
+        i = end + 1;
+    }
+    i = skip_ascii_ws(bytes, i, close);
+    if !word_at(lower, i, "character") {
+        return false;
+    }
+    i += "character".len();
+    i = skip_ascii_ws(bytes, i, close);
+    word_at(lower, i, "set")
+}
+
+fn last_as_at_depth_one(sql: &str, lower: &str, open: usize, close: usize) -> Option<usize> {
+    let bytes = sql.as_bytes();
+    let mut depth = 1i32;
+    let mut i = open + 1;
+    let mut found = None;
+    while i < close {
+        if let Some(end) = skip_sql_comment(sql, i) {
+            i = end.min(close);
+            continue;
+        }
+        match bytes[i] {
+            b'\'' | b'"' | b'`' => i = end_sql_quoted(sql, i),
+            b'(' => {
+                depth += 1;
+                i += 1;
+            }
+            b')' => {
+                depth -= 1;
+                i += 1;
+            }
+            _ if depth == 1 && word_at(lower, i, "as") => {
+                found = Some(i);
+                i += 2;
+            }
+            _ => {
+                let ch = sql[i..].chars().next().unwrap_or('\u{FFFD}');
+                i += ch.len_utf8();
+            }
+        }
+    }
+    found
+}
+
+fn matching_paren(sql: &str, open: usize) -> Option<usize> {
+    let bytes = sql.as_bytes();
+    let mut depth = 0i32;
+    let mut i = open;
+    while i < bytes.len() {
+        if let Some(end) = skip_sql_comment(sql, i) {
+            i = end;
+            continue;
+        }
+        match bytes.get(i).copied() {
+            Some(b'\'' | b'"' | b'`') => i = end_sql_quoted(sql, i),
+            Some(b'(') => {
+                depth += 1;
+                i += 1;
+            }
+            Some(b')') => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+                i += 1;
+            }
+            Some(_) => {
+                let ch = sql[i..].chars().next().unwrap_or('\u{FFFD}');
+                i += ch.len_utf8();
+            }
+            None => break,
+        }
+    }
+    None
+}
+
+fn match_as_unsigned(lower: &str, i: usize) -> Option<usize> {
+    if !word_at(lower, i, "as") {
+        return None;
+    }
+    let bytes = lower.as_bytes();
+    let mut j = i + 2;
+    let ws_start = j;
+    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+        j += 1;
+    }
+    if j == ws_start {
+        return None;
+    }
+    if !word_at(lower, j, "unsigned") {
+        return None;
+    }
+    Some(j + "unsigned".len())
+}
+
+fn word_at(lower: &str, i: usize, word: &str) -> bool {
+    let bytes = lower.as_bytes();
+    if i > 0 && is_ident_byte(bytes[i - 1]) {
+        return false;
+    }
+    if !lower[i..].starts_with(word) {
+        return false;
+    }
+    let end = i + word.len();
+    end >= bytes.len() || !is_ident_byte(bytes[end])
+}
+
+fn is_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+fn skip_ascii_ws(bytes: &[u8], mut i: usize, end: usize) -> usize {
+    while i < end && bytes[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    i
+}
+
+fn skip_sql_comment(sql: &str, i: usize) -> Option<usize> {
+    let bytes = sql.as_bytes();
+    if bytes.get(i) == Some(&b'/') && bytes.get(i + 1) == Some(&b'*') {
+        return Some(
+            sql[i + 2..]
+                .find("*/")
+                .map(|end| i + 2 + end + 2)
+                .unwrap_or(sql.len()),
+        );
+    }
+    if bytes.get(i) == Some(&b'-') && bytes.get(i + 1) == Some(&b'-') {
+        let third = bytes.get(i + 2).copied();
+        if third.is_none()
+            || third.is_some_and(|c| c == b' ' || c == b'\t' || c == b'\n' || c == b'\r')
+        {
+            return Some(
+                sql[i..]
+                    .find('\n')
+                    .map(|end| i + end + 1)
+                    .unwrap_or(sql.len()),
+            );
+        }
+    }
+    None
+}
+
+fn end_sql_quoted(sql: &str, start: usize) -> usize {
+    let bytes = sql.as_bytes();
+    let quote = bytes[start];
+    let mut i = start + 1;
+    while i < bytes.len() {
+        if bytes[i] == quote {
+            if bytes.get(i + 1) == Some(&quote) {
+                i += 2;
+                continue;
+            }
+            return i + 1;
+        }
+        i += 1;
+    }
+    sql.len()
 }
 
 /// Parse SQL for a connected session (`SHOW GRANTS` / `SHOW CREATE USER` without a name).
@@ -1661,6 +1946,50 @@ mod tests {
                 }
                 other => panic!("expected query, got {other:?}"),
             }
+        }
+    }
+
+    #[test]
+    fn parse_cast_char_character_set_and_unsigned() {
+        use sqlparser::ast::{DataType, Expr, SelectItem, SetExpr, Statement};
+        let sql = "SELECT CAST(UPPER('a') AS CHAR CHARACTER SET utf8) AS \"detail\", CAST(1 AS UNSIGNED), CAST('b' AS CHAR)";
+        let stmts = parse(sql).unwrap();
+        let Statement::Query(q) = &stmts[0] else {
+            panic!("expected query");
+        };
+        let SetExpr::Select(select) = q.body.as_ref() else {
+            panic!("expected select");
+        };
+        match &select.projection[0] {
+            SelectItem::ExprWithAlias {
+                expr: Expr::Convert { charset, .. },
+                alias,
+            } => {
+                assert_eq!(alias.value, "detail");
+                let name = charset
+                    .as_ref()
+                    .unwrap()
+                    .0
+                    .iter()
+                    .map(|id| id.value.as_str())
+                    .collect::<Vec<_>>()
+                    .join(".");
+                assert!(name.eq_ignore_ascii_case("utf8"));
+            }
+            other => panic!("expected CONVERT charset cast, got {other:?}"),
+        }
+        match &select.projection[1] {
+            SelectItem::UnnamedExpr(Expr::Cast { data_type, .. }) => {
+                assert!(matches!(data_type, DataType::BigInt(_)));
+            }
+            other => panic!("expected CAST AS BIGINT, got {other:?}"),
+        }
+        match &select.projection[2] {
+            SelectItem::UnnamedExpr(Expr::Cast {
+                data_type: DataType::Char(_),
+                ..
+            }) => {}
+            other => panic!("plain CAST AS CHAR must stay a cast, got {other:?}"),
         }
     }
 }

@@ -8,7 +8,15 @@ What landed on `main` and how to verify it. For day-to-day usage see [user-guide
 
 ## Unreleased
 
-**What**: Clicking Tables, Views, Functions, or Procedures under a SQLTools or DataGrip database lists those objects. The driver filters tables with `UPPER(TABLE_TYPE)`. That call is a string function. It is not a functional index, so it no longer fails with `Unknown function 'UPPER' in functional index`. `information_schema.TABLES` includes `TABLE_CATALOG` (`def`). Functions and procedures come from `information_schema.ROUTINES`. `CREATE INDEX ((UPPER(n)))` is still rejected.
+**What**: Clicking Columns under a SQLTools or DataGrip table lists that table's columns. The driver selects `CAST(UPPER(CONCAT(...)) AS CHAR CHARACTER SET utf8)` and `CAST(CHARACTER_MAXIMUM_LENGTH AS UNSIGNED)`. Those casts parse. `utf8` and `utf8mb3` are an identity conversion, the same as `utf8mb4`, with no three-byte truncation. `CONVERT(expr, CHAR)` returns the expression text. `CAST(expr AS CHAR CHARACTER SET latin1)` stays errno 1115. `SELECT * FROM information_schema.COLUMNS` keeps its previous column list. The listing still works when the session schema is not the table's schema.
+
+```bash
+cargo test -p rusql-executor sqltools_columns_under_table
+```
+
+Rebuild the server and click Columns under the table. Each column should appear with its type. An empty folder means that table has no columns.
+
+**Also**: Clicking Tables, Views, Functions, or Procedures under a SQLTools or DataGrip database lists those objects. The driver filters tables with `UPPER(TABLE_TYPE)`. That call is a string function. It is not a functional index, so it no longer fails with `Unknown function 'UPPER' in functional index`. `information_schema.TABLES` includes `TABLE_CATALOG` (`def`). Functions and procedures come from `information_schema.ROUTINES`. `CREATE INDEX ((UPPER(n)))` is still rejected.
 
 ```bash
 cargo test -p rusql-executor sqltools_tree_folders_list_objects

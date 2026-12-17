@@ -75,3 +75,21 @@ Write the proposal from the English text. Fields and the following implementatio
 | Risks | `SELECT * FROM information_schema.TABLES` gains a leading `TABLE_CATALOG` column. A WHERE comparison whose left side is a scalar function is evaluated on the row instead of rejected as a functional index. |
 | Branch | `cursor/sqltools-upper-tree-c762` |
 | Pull request | https://github.com/tanbamboo/rusql/pull/563 |
+
+## SBFP-20261217-004
+
+| Field | Content |
+|-------|---------|
+| Recorded | 2026-12-17T11:53:00+08:00 |
+| Raw | [2026-12-17T11:53:00+08:00](user_feedback/bugs.md#2026-12-17t1153000800) |
+| Summary | Expanding Columns under a SQLTools table fails with a syntax error at `CHARACTER SET utf8`. |
+| Expected | Clicking Columns under `appdb.users` lists that table's columns. |
+| Actual | `connection/GetChildrenForTreeItemRequest` fails. The server reports a syntax error near `CHARACTER SET utf8) AS "detail", C.TABLE_CATALOG AS "catalog", C.TABLE_SCHEMA`. The table node itself is already visible. |
+| Reproduction | Same driver as SBFP-20261217-001. Create database `appdb` and table `users` in it, expand the table, and click Columns. |
+| Suspected cause | SQLTools `fetchColumns` selects `CAST(UPPER(CONCAT(...)) AS CHAR CHARACTER SET utf8)` and `CAST(CHARACTER_MAXIMUM_LENGTH AS UNSIGNED)`, and it stringifies lengths with `CONVERT(expr, CHAR)`. The parser accepts `CONVERT(expr, CHAR CHARACTER SET utf8mb4)` and rejects `CAST(... AS CHAR CHARACTER SET ...)`, so the statement never runs. The same statement joins `INFORMATION_SCHEMA.COLUMNS` to `KEY_COLUMN_USAGE` and `TABLES`, and it reads `TABLE_CATALOG`, `CHARACTER_MAXIMUM_LENGTH`, `DATETIME_PRECISION`, `NUMERIC_PRECISION`, and `NUMERIC_SCALE`. `utf8` is the driver's charset name. rusql's charset conversion accepts `utf8mb4` only. |
+| Acceptance criteria | The SQLTools columns statement parses and returns one row per column of `appdb.users`, including when the session schema is not `appdb`. A `VARCHAR(64)` column's detail is `VARCHAR(64), NULL` or `VARCHAR(64), NOT NULL` matching nullability, and its size is `64`. A primary key column has `isPk` `1`. A foreign-key column has `isFk` `1`. `CAST(x AS CHAR CHARACTER SET latin1)` stays errno 1115. `SELECT * FROM information_schema.COLUMNS` keeps its current column list. `CAST(x AS CHAR)` without a charset stays a cast. |
+| File boundaries | `crates/rusql-sql/src/lib.rs`, `crates/rusql-core/src/collation.rs`, `crates/rusql-executor/src/expr.rs`, `crates/rusql-executor/src/info_schema.rs`, `crates/rusql-executor/src/lib.rs`, `docs/user_feedback/bugs.md`, `docs/sbfp_logs.md`, `docs/en/user-guide.md`, `docs/zh-CN/user-guide.md`, `CHANGELOG.md`, `docs/en/release-notes.md`, `docs/zh-CN/release-notes.md`, `HANDOFF.md` |
+| Negative constraints | Do not change the `SELECT *` column list of `information_schema.COLUMNS`. Do not transcode `latin1` or truncate `utf8mb4` to `utf8mb3`. Do not accept a new functional-index function. |
+| Risks | `CAST(expr AS CHAR CHARACTER SET utf8)` and `utf8mb3` are an identity conversion, the same as `utf8mb4`, including characters that MySQL `utf8mb3` would reject. A columns statement that joins only `information_schema` tables is answered from the column catalog plus foreign-key metadata, not from a general multi-table join. |
+| Branch | `cursor/sqltools-column-charset-c762` |
+| Pull request | https://github.com/tanbamboo/rusql/pull/564 |
