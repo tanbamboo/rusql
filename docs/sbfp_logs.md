@@ -93,3 +93,21 @@ Write the proposal from the English text. Fields and the following implementatio
 | Risks | `CAST(expr AS CHAR CHARACTER SET utf8)` and `utf8mb3` are an identity conversion, the same as `utf8mb4`, including characters that MySQL `utf8mb3` would reject. A columns statement that joins only `information_schema` tables is answered from the column catalog plus foreign-key metadata, not from a general multi-table join. |
 | Branch | `cursor/sqltools-column-charset-c762` |
 | Pull request | https://github.com/tanbamboo/rusql/pull/564 |
+
+## SBFP-20261217-005
+
+| Field | Content |
+|-------|---------|
+| Recorded | 2026-12-17T13:12:00+08:00 |
+| Raw | [2026-12-17T13:12:00+08:00](user_feedback/bugs.md#2026-12-17t1312000800) |
+| Summary | Show Table Records on `users` hangs, and the tree request fails on a double-quoted `"name"`. |
+| Expected | Show Table Records returns the rows of `users` and a row count. Opening Indexes under that table lists its indexes. |
+| Actual | `connection/GetChildrenForTreeItemRequest` fails with `unsupported SELECT expression: Value(DoubleQuotedString("name"))`. The records command then fails in the client with `Cannot read properties of undefined (reading 'total')`. |
+| Reproduction | Same driver as SBFP-20261217-001. Create database `appdb` and table `users` in it, then click Show Table Records on `users`. |
+| Suspected cause | Show Table Records runs `SELECT * FROM schema.table LIMIT n OFFSET m` and `SELECT count(1) AS total FROM schema.table` together. The client reads `results[0].total`. `COUNT(1)` is not treated as an aggregate, so that statement returns no row and `results[0]` is missing. The tree error is the indexes query: `information_schema.STATISTICS` is returned without the select list, then `ORDER BY "name"` is parsed as a double-quoted string. That string is not accepted as the output alias `name`. The same statement filters with `WHERE 1=1` and uses `NOT` on `NON_UNIQUE`. |
+| Acceptance criteria | `SELECT count(1) AS total` on `appdb.users` returns one row whose column is `total`, including when the table is empty and when the session schema is not `appdb`. `SELECT *` with `LIMIT` and `OFFSET` returns that table's rows. The SQLTools indexes statement returns one row per distinct index of `appdb.users`, with column `name` equal to the index name, ordered by that name. `COUNT(name)` still skips empty cells. `SELECT * FROM information_schema.STATISTICS` keeps its current column list. A single-quoted string in the select list is still not an identifier. |
+| File boundaries | `crates/rusql-executor/src/aggregate.rs`, `crates/rusql-executor/src/lib.rs`, `crates/rusql-executor/src/expr.rs`, `crates/rusql-executor/src/where_filter.rs`, `crates/rusql-executor/src/info_schema.rs`, `docs/user_feedback/bugs.md`, `docs/sbfp_logs.md`, `docs/en/user-guide.md`, `docs/zh-CN/user-guide.md`, `CHANGELOG.md`, `docs/en/release-notes.md`, `docs/zh-CN/release-notes.md`, `HANDOFF.md` |
+| Negative constraints | Do not change the `SELECT *` column list of `information_schema.STATISTICS`. Do not treat a single-quoted string as a column name. Do not count NULL column cells in `COUNT(column)`. |
+| Risks | `COUNT(1)` and any other non-null literal argument count every row, including rows whose columns are NULL. `ORDER BY "alias"` follows a double-quoted output name. `WHERE 1 = 1` is a constant comparison. `information_schema.STATISTICS.TABLE_SCHEMA` is the table's schema. |
+| Branch | `cursor/sqltools-show-records-c762` |
+| Pull request | https://github.com/tanbamboo/rusql/pull/565 |

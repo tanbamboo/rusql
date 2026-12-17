@@ -1100,9 +1100,14 @@ fn execute_one<E: StorageEngine>(
                                         session, scanned, select, order_by, offset, limit,
                                     );
                                 }
-                                "statistics" => info_schema::scan_information_schema_statistics(
-                                    engine, session,
-                                )?,
+                                "statistics" => {
+                                    let scanned = info_schema::scan_information_schema_statistics(
+                                        engine, session,
+                                    )?;
+                                    return finish_information_schema_select(
+                                        session, scanned, select, order_by, offset, limit,
+                                    );
+                                }
                                 "views" => info_schema::scan_information_schema_views(session),
                                 "key_column_usage" => {
                                     info_schema::scan_information_schema_key_column_usage(session)
@@ -3840,6 +3845,9 @@ fn expr_column_name(expr: &Expr) -> Result<String, ExecError> {
             .last()
             .map(|id| id.value.clone())
             .ok_or_else(|| ExecError::Message("empty compound identifier".into())),
+        // SQLTools quotes aliases and ORDER BY keys with `"name"`. sqlparser's
+        // MySQL dialect stores that as a double-quoted string, not an identifier.
+        Expr::Value(Value::DoubleQuotedString(name)) => Ok(name.clone()),
         other => Err(ExecError::Message(format!(
             "unsupported SELECT expression: {other:?}"
         ))),
@@ -4098,6 +4106,7 @@ fn finish_information_schema_select(
         rows
     };
     let (columns, rows) = project_information_schema_rows(select, columns, rows)?;
+    let rows = apply_select_distinct(select, rows)?;
     finish_rows_query(
         session,
         QueryResult::Rows { columns, rows },
@@ -9948,6 +9957,134 @@ ORDER BY
         let (columns, rows) = query_rows(&mut exec, &mut session, "SELECT CAST('b' AS CHAR)");
         assert_eq!(columns.len(), 1);
         assert_eq!(rows, vec![vec!["b".to_string()]]);
+    }
+
+    #[test]
+    fn sqltools_show_records_and_indexes() {
+        let mut session = Session::new(1, "root");
+        let mut exec = heap_executor();
+        for sql in [
+            "CREATE DATABASE appdb",
+            "USE appdb",
+            "CREATE TABLE users (id INT NOT NULL PRIMARY KEY, name VARCHAR(64) NULL)",
+            "USE rusql",
+        ] {
+            exec_ok(&mut exec, &mut session, sql);
+        }
+        assert_eq!(session.database, "rusql");
+
+        let (columns, rows) = query_rows(
+            &mut exec,
+            &mut session,
+            "SELECT count(1) AS total FROM `appdb`.`users`",
+        );
+        assert_eq!(columns, vec!["total".to_string()]);
+        assert_eq!(rows, vec![vec!["0".to_string()]]);
+
+        let plans = plan(
+            &session,
+            parse("INSERT INTO `appdb`.`users` (id, name) VALUES (1, 'ada'), (2, NULL)").unwrap(),
+        );
+        exec.execute(&mut session, &plans, None).unwrap();
+        let (_, rows) = query_rows(
+            &mut exec,
+            &mut session,
+            "SELECT count(1) AS total FROM `appdb`.`users`",
+        );
+        assert_eq!(rows, vec![vec!["2".to_string()]]);
+        let (_, rows) = query_rows(
+            &mut exec,
+            &mut session,
+            "SELECT COUNT(name) AS n FROM `appdb`.`users`",
+        );
+        assert_eq!(rows, vec![vec!["1".to_string()]]);
+
+        let (columns, rows) = query_rows(
+            &mut exec,
+            &mut session,
+            "SELECT * FROM `appdb`.`users` LIMIT 1 OFFSET 1",
+        );
+        assert_eq!(columns, vec!["id".to_string(), "name".to_string()]);
+        assert_eq!(rows, vec![vec!["2".to_string(), String::new()]]);
+
+        let (columns, rows) = query_rows(
+            &mut exec,
+            &mut session,
+            r#"SELECT "name" FROM `appdb`.`users` ORDER BY "name""#,
+        );
+        assert_eq!(columns, vec!["name".to_string()]);
+        assert_eq!(rows, vec![vec![String::new()], vec!["ada".to_string()]]);
+
+        let quoted = plan(
+            &session,
+            parse("SELECT 'name' FROM `appdb`.`users`").unwrap(),
+        );
+        let err = exec.execute(&mut session, &quoted, None).unwrap_err();
+        let message = err.to_string();
+        assert!(
+            message.contains("SingleQuotedString"),
+            "a single-quoted string must not be a column, got {message}"
+        );
+
+        let (star_columns, _) = query_rows(
+            &mut exec,
+            &mut session,
+            "SELECT * FROM information_schema.STATISTICS WHERE TABLE_NAME = 'users'",
+        );
+        assert_eq!(
+            star_columns,
+            vec![
+                "TABLE_SCHEMA".to_string(),
+                "TABLE_NAME".to_string(),
+                "INDEX_NAME".to_string(),
+                "SEQ_IN_INDEX".to_string(),
+                "COLUMN_NAME".to_string(),
+                "NON_UNIQUE".to_string(),
+                "INDEX_TYPE".to_string(),
+            ]
+        );
+
+        let sql = r#"SELECT
+  DISTINCT
+  'connection.index' AS "type",
+  ix.INDEX_NAME AS "name",
+  ix.INDEX_NAME AS "label",
+  CONCAT(
+    '(',
+    CASE WHEN ix.NON_UNIQUE THEN 'non-' ELSE '' END, 'unique',
+    ')'
+  ) AS "detail",
+  CASE
+    WHEN ix.INDEX_NAME = 'PRIMARY' THEN 'pk'
+    WHEN NOT ix.NON_UNIQUE THEN 'index-uq'
+    ELSE 'index'
+  END AS "iconName",
+  'NO_CHILD' AS "childType"
+FROM INFORMATION_SCHEMA.STATISTICS AS ix
+WHERE 1=1
+  AND ix.TABLE_NAME = 'users'
+  AND ix.TABLE_SCHEMA = 'appdb'
+ORDER BY
+  "name""#;
+        let (columns, rows) = query_rows(&mut exec, &mut session, sql);
+        assert_eq!(
+            columns,
+            vec![
+                "type".to_string(),
+                "name".to_string(),
+                "label".to_string(),
+                "detail".to_string(),
+                "iconName".to_string(),
+                "childType".to_string(),
+            ]
+        );
+        assert_eq!(rows.len(), 1, "rows: {rows:?}");
+        assert_eq!(rows[0][0], "connection.index");
+        assert_eq!(rows[0][1], "PRIMARY");
+        assert_eq!(rows[0][2], "PRIMARY");
+        assert_eq!(rows[0][3], "(unique)");
+        assert_eq!(rows[0][4], "pk");
+        assert_eq!(rows[0][5], "NO_CHILD");
     }
 
     fn query_rows(

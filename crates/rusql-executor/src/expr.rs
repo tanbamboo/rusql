@@ -51,6 +51,16 @@ pub(crate) fn eval_expr(
         }
         Expr::BinaryOp { left, op, right } => eval_binary(row, columns, left, op, right, session),
         Expr::UnaryOp {
+            op: sqlparser::ast::UnaryOperator::Not,
+            expr: inner,
+        } => {
+            let v = eval_expr(row, columns, inner, session)?;
+            if is_nullish(&v) {
+                return Ok(String::new());
+            }
+            Ok(if is_truthy(&v) { "0" } else { "1" }.into())
+        }
+        Expr::UnaryOp {
             op: sqlparser::ast::UnaryOperator::Minus,
             expr: inner,
         } => {
@@ -2523,7 +2533,7 @@ fn value_to_string(v: &Value) -> Result<String, ExecError> {
     match v {
         Value::Null => Ok(String::new()),
         Value::Number(n, _) => Ok(n.clone()),
-        Value::SingleQuotedString(s) => Ok(s.clone()),
+        Value::SingleQuotedString(s) | Value::DoubleQuotedString(s) => Ok(s.clone()),
         other => Err(ExecError::Message(format!("unsupported value: {other:?}"))),
     }
 }
