@@ -8,7 +8,21 @@ What landed on `main` and how to verify it. For day-to-day usage see [user-guide
 
 ## Unreleased
 
-**What**: Show Table Records on a SQLTools or DataGrip table returns that table's rows. The driver runs `SELECT * … LIMIT n OFFSET m` and `SELECT count(1) AS total` together, then reads `total`. An empty table still returns one count row. Indexes under the table use `ORDER BY "name"` on `information_schema.STATISTICS`. `COUNT(column)` still skips NULL cells. `SELECT * FROM information_schema.STATISTICS` keeps its previous column list.
+## Latest: test prerelease 0.1.0-rc5 (2026-12-17)
+
+**What**: A developer-preview test tag, not a drop-in. `rusql-server --version` prints `0.1.0-rc5`. `SELECT VERSION()` stays `8.0.33-rusql`. rc4 is the previous tag. Issues [#362](https://github.com/tanbamboo/rusql/issues/362) (M209) and [#363](https://github.com/tanbamboo/rusql/issues/363) (M210) stay open, so this is not a MySQL 8.0 drop-in.
+
+VS Code SQLTools and the DataGrip MySQL driver can log in, list databases, open Tables, Views, Functions, Procedures, and Columns, and run Show Table Records. Indexes under a table are ordered by the double-quoted alias `"name"`.
+
+Checklist on this tag: 97 match, 1 difference, 0 gap. The difference is `SHOW INDEX FROM products`: rusql's primary-key cardinality is `4`, the same text as the rc4 run, and this MySQL 8.0.46 build estimates `3`. Index name, column, and uniqueness match. Report: [fundamental-protocol-suite-2026-12-17-rc5.md](reports/fundamental-protocol-suite-2026-12-17-rc5.md). Summary: [v0.1.0-rc5-test-report.md](reports/v0.1.0-rc5-test-report.md).
+
+```bash
+python3 scripts/fundamental-protocol-suite.py
+```
+
+Rebuild the server from this tag and connect with SQLTools or DataGrip. Host `127.0.0.1`, user `root`, SSL disabled. Expanding the connection should list databases, and Show Table Records should return rows.
+
+**Also**: Show Table Records on a SQLTools or DataGrip table returns that table's rows. The driver runs `SELECT * … LIMIT n OFFSET m` and `SELECT count(1) AS total` together, then reads `total`. An empty table still returns one count row. Indexes under the table use `ORDER BY "name"` on `information_schema.STATISTICS`. `COUNT(column)` still skips NULL cells. `SELECT * FROM information_schema.STATISTICS` keeps its previous column list.
 
 ```bash
 cargo test -p rusql-executor sqltools_show_records_and_indexes
@@ -63,7 +77,7 @@ In the driver: host `127.0.0.1`, port `3307`, user `root`, SSL disabled. With `-
 node scripts/harness-validate.mjs
 ```
 
-## Latest: test prerelease 0.1.0-rc4 (2026-12-16)
+## 0.1.0-rc4 (2026-12-16)
 
 **What**: A developer-preview test tag, not a drop-in. `rusql-server --version` prints `0.1.0-rc4`. `SELECT VERSION()` stays `8.0.33-rusql`. rc3 is the previous tag. Issues [#362](https://github.com/tanbamboo/rusql/issues/362) (M209) and [#363](https://github.com/tanbamboo/rusql/issues/363) (M210) stay open, so this is not a MySQL 8.0 drop-in.
 

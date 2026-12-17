@@ -1,10 +1,10 @@
 {
   "meta": {
-    "when": "2026-12-16 12:47",
-    "sha": "19db29a",
+    "when": "2026-12-17 14:22",
+    "sha": "f0d9309",
     "client": "mysql  Ver 8.0.46-0ubuntu0.24.04.6 for Linux on x86_64 ((Ubuntu))",
-    "rusql_version": "rusql-server 0.1.0-rc4",
-    "mysql_version": "8.0.46"
+    "rusql_version": "rusql-server 0.1.0-rc5",
+    "mysql_version": "8.0.46-0ubuntu0.24.04.6"
   },
   "cases": [
     {
@@ -19,7 +19,7 @@
         "alive": true
       },
       "mysql": {
-        "stdout": "VERSION()\n8.0.46",
+        "stdout": "VERSION()\n8.0.46-0ubuntu0.24.04.6",
         "stderr": "",
         "alive": true
       },
@@ -43,7 +43,7 @@
         "alive": true
       },
       "mysql": {
-        "stdout": "DATABASE()\tUSER()\tCONNECTION_ID()\nNULL\troot@172.17.0.1\t11",
+        "stdout": "DATABASE()\tUSER()\tCONNECTION_ID()\nNULL\troot@localhost\t17",
         "stderr": "",
         "alive": true
       },
@@ -1238,12 +1238,12 @@
       "zh": "NOW()",
       "sql": "SELECT NOW()",
       "rusql": {
-        "stdout": "NOW()\n2026-12-16 04:48:17",
+        "stdout": "NOW()\n2026-12-17 06:22:56",
         "stderr": "",
         "alive": true
       },
       "mysql": {
-        "stdout": "NOW()\n2026-12-16 04:48:17",
+        "stdout": "NOW()\n2026-12-17 06:22:56",
         "stderr": "",
         "alive": true
       },
@@ -1531,14 +1531,14 @@
         "alive": true
       },
       "mysql": {
-        "stdout": "Table\tNon_unique\tKey_name\tSeq_in_index\tColumn_name\tCollation\tCardinality\tSub_part\tPacked\tNull\tIndex_type\tComment\tIndex_comment\tVisible\tExpression\nproducts\t0\tPRIMARY\t1\tid\tA\t4\tNULL\tNULL\t\tBTREE\t\t\tYES\tNULL\nproducts\t1\tidx_products_name\t1\tname\tA\t4\tNULL\tNULL\t\tBTREE\t\t\tYES\tNULL",
+        "stdout": "Table\tNon_unique\tKey_name\tSeq_in_index\tColumn_name\tCollation\tCardinality\tSub_part\tPacked\tNull\tIndex_type\tComment\tIndex_comment\tVisible\tExpression\nproducts\t0\tPRIMARY\t1\tid\tA\t3\tNULL\tNULL\t\tBTREE\t\t\tYES\tNULL\nproducts\t1\tidx_products_name\t1\tname\tA\t4\tNULL\tNULL\t\tBTREE\t\t\tYES\tNULL",
         "stderr": "",
         "alive": true
       },
       "verdict": {
-        "result": "match",
+        "result": "difference",
         "gap": "none",
-        "difference": "none",
+        "difference": "Both answered and the response text is not the same.",
         "rusql_errno": null,
         "mysql_errno": null
       }
