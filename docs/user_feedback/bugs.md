@@ -61,3 +61,13 @@ Ignoring invalid configuration option passed to Connection: enableSsl. This is c
 when click on the connection, I got error message: 
 
 Request connection/GetChildrenForTreeItemRequest failed with message: unknown column 'catalog_name'
+
+## 2026-12-17T11:21:00+08:00
+
+**Source**: chat
+
+**Raw**:
+
+now click the connection, it shows database 'rusql', and there are tables, views, functions and procedures. click any one of these, got error message: 
+
+Request connection/GetChildrenForTreeItemRequest failed with message: Unknown function 'UPPER' in functional index
