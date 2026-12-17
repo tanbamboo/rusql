@@ -12548,9 +12548,7 @@ mod tests {
             .await
         {
             QueryResponse::Rows { rows, .. } => {
-                assert!(rows
-                    .iter()
-                    .any(|r| r.get(1).map(|s| s.as_str()) == Some("meta")));
+                assert!(rows.iter().any(|r| r.iter().any(|cell| cell == "meta")));
             }
             other => panic!("expected info_schema tables, got {other:?}"),
         }

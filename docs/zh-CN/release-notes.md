@@ -8,7 +8,15 @@
 
 ## 未发布
 
-**内容**：点击 VS Code SQLTools 或 DataGrip 的 MySQL 连接会列出数据库。驱动从 `information_schema.SCHEMATA` 读取 `catalog_name`。这一列对每个库都是 `def`，也就是 MySQL 的目录名。同一条语句里的字符串字面量和 `ORDER BY schema_name <> '<database>'` 可以执行。`SQL_PATH` 和 `DEFAULT_ENCRYPTION` 仍然是未知列。
+**内容**：点击 SQLTools 或 DataGrip 里某个数据库下的表、视图、函数或存储过程，会列出这些对象。驱动用 `UPPER(TABLE_TYPE)` 过滤表。这个调用是字符串函数，不是函数索引，因此不再报 `Unknown function 'UPPER' in functional index`。`information_schema.TABLES` 含 `TABLE_CATALOG`（`def`）。函数和存储过程来自 `information_schema.ROUTINES`。`CREATE INDEX ((UPPER(n)))` 仍然会被拒绝。
+
+```bash
+cargo test -p rusql-executor sqltools_tree_folders_list_objects
+```
+
+重新编译服务器，然后点击该数据库下的表、视图、函数或存储过程。你创建过的表和视图应出现。某个文件夹为空，表示这个库里没有这类对象。
+
+**另外**：点击 VS Code SQLTools 或 DataGrip 的 MySQL 连接会列出数据库。驱动从 `information_schema.SCHEMATA` 读取 `catalog_name`。这一列对每个库都是 `def`，也就是 MySQL 的目录名。同一条语句里的字符串字面量和 `ORDER BY schema_name <> '<database>'` 可以执行。`SQL_PATH` 和 `DEFAULT_ENCRYPTION` 仍然是未知列。
 
 ```bash
 cargo test -p rusql-executor sqltools_schemata_catalog_name_lists_databases

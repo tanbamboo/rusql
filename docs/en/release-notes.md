@@ -8,7 +8,15 @@ What landed on `main` and how to verify it. For day-to-day usage see [user-guide
 
 ## Unreleased
 
-**What**: Clicking a VS Code SQLTools or DataGrip MySQL connection lists its databases. The driver reads `catalog_name` from `information_schema.SCHEMATA`. That column is `def` for every schema, which is MySQL's catalog name. The same statement's string literals and `ORDER BY schema_name <> '<database>'` run. `SQL_PATH` and `DEFAULT_ENCRYPTION` are still unknown columns.
+**What**: Clicking Tables, Views, Functions, or Procedures under a SQLTools or DataGrip database lists those objects. The driver filters tables with `UPPER(TABLE_TYPE)`. That call is a string function. It is not a functional index, so it no longer fails with `Unknown function 'UPPER' in functional index`. `information_schema.TABLES` includes `TABLE_CATALOG` (`def`). Functions and procedures come from `information_schema.ROUTINES`. `CREATE INDEX ((UPPER(n)))` is still rejected.
+
+```bash
+cargo test -p rusql-executor sqltools_tree_folders_list_objects
+```
+
+Rebuild the server and click Tables, Views, Functions, or Procedures under the database. Tables and views you created should appear. An empty folder means that database has none of that kind.
+
+**Also**: Clicking a VS Code SQLTools or DataGrip MySQL connection lists its databases. The driver reads `catalog_name` from `information_schema.SCHEMATA`. That column is `def` for every schema, which is MySQL's catalog name. The same statement's string literals and `ORDER BY schema_name <> '<database>'` run. `SQL_PATH` and `DEFAULT_ENCRYPTION` are still unknown columns.
 
 ```bash
 cargo test -p rusql-executor sqltools_schemata_catalog_name_lists_databases

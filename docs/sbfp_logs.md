@@ -57,3 +57,21 @@ Write the proposal from the English text. Fields and the following implementatio
 | Risks | `SELECT * FROM information_schema.SCHEMATA` gains a leading `CATALOG_NAME` column. Clients that read that star list by position and expect the schema name in column 0 must use `SCHEMA_NAME`. Named selects are unchanged. |
 | Branch | `cursor/sqltools-schemata-catalog-c762` |
 | Pull request | https://github.com/tanbamboo/rusql/pull/562 |
+
+## SBFP-20261217-003
+
+| Field | Content |
+|-------|---------|
+| Recorded | 2026-12-17T11:21:00+08:00 |
+| Raw | [2026-12-17T11:21:00+08:00](user_feedback/bugs.md#2026-12-17t1121000800) |
+| Summary | Expanding Tables, Views, Functions, or Procedures under a SQLTools database fails with `Unknown function 'UPPER' in functional index`. |
+| Expected | Clicking those folders lists the objects in database `rusql`. |
+| Actual | `connection/GetChildrenForTreeItemRequest` fails with `Unknown function 'UPPER' in functional index`. The database node itself already lists the four folders. |
+| Reproduction | Same driver as SBFP-20261217-001. Connect, expand the connection, open database `rusql`, then click Tables, Views, Functions, or Procedures. |
+| Suspected cause | SQLTools filters tables and views with `UPPER(TABLE_TYPE) = 'BASE TABLE'` or `'VIEW'`, and filters routines with `LOCATE(LOWER(ROUTINE_TYPE), …)`. A WHERE left-hand side that is not a bare column is validated as a functional index. `UPPER` is rejected there. The table list also selects `TABLE_CATALOG`, which `information_schema.TABLES` does not have. The functions and procedures statements left-join a derived parameter list, which the join executor refuses before it can list routines. |
+| Acceptance criteria | The SQLTools table query returns base tables and not views, with catalog `def`. The view query returns views only. The functions query returns functions in `rusql` and not procedures. The procedures query returns procedures and not functions. `CREATE INDEX … ((UPPER(n)))` still fails as an unknown functional-index function. `WHERE n + 1 = const` still uses a functional index. |
+| File boundaries | `crates/rusql-executor/src/where_filter.rs`, `crates/rusql-executor/src/expr.rs`, `crates/rusql-executor/src/info_schema.rs`, `crates/rusql-executor/src/lib.rs`, `crates/rusql-server/src/connection.rs`, `crates/rusql-server/compat/basic.json`, `docs/user_feedback/bugs.md`, `docs/sbfp_logs.md`, `docs/en/user-guide.md`, `docs/zh-CN/user-guide.md`, `CHANGELOG.md`, `docs/en/release-notes.md`, `docs/zh-CN/release-notes.md`, `HANDOFF.md` |
+| Negative constraints | Do not accept functions inside `CREATE INDEX ((expr))`. Do not change functional-index equality lookup for arithmetic expressions. |
+| Risks | `SELECT * FROM information_schema.TABLES` gains a leading `TABLE_CATALOG` column. A WHERE comparison whose left side is a scalar function is evaluated on the row instead of rejected as a functional index. |
+| Branch | `cursor/sqltools-upper-tree-c762` |
+| Pull request | https://github.com/tanbamboo/rusql/pull/563 |
