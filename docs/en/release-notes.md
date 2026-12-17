@@ -8,7 +8,16 @@ What landed on `main` and how to verify it. For day-to-day usage see [user-guide
 
 ## Unreleased
 
-**What**: Every `v*` GitHub Release now includes downloadable `rusql-server` and `rusql-cli` builds for Linux x86_64, Linux aarch64, macOS Apple silicon, macOS Intel, Windows x64, and Windows ARM64. Linux archives are static. Windows archives do not need a separate Visual C++ runtime. `SHA256SUMS` is on the release. `v0.1.0-rc4` is included. This is still a developer preview, not a MySQL 8.0 drop-in.
+**What**: VS Code SQLTools and the DataGrip MySQL driver (mysql2) can log in and run a query. A successful `caching_sha2_password` handshake ends with one OK packet. rusql does not send `AuthMoreData` (`0x01 0x03`) before that OK. mysql2 treats that byte as a plugin continuation and aborts with `AuthPluginMoreData received but no auth plugin instance found` when no plugin instance exists. The same driver does not set `CLIENT_DEPRECATE_EOF`, so a result now includes the EOF packet between the column list and the rows. The driver warnings about `authProtocol` and `enableSsl` are unused options. RSA full auth still starts with `0x01 0x04`. Clients that already set `CLIENT_DEPRECATE_EOF` see the same result packets as before.
+
+```bash
+cargo run -p rusql-server -- --port 3307 --data-dir ./rusql-data
+mysql --protocol=TCP -h 127.0.0.1 -P 3307 -u root --ssl-mode=DISABLED -e "SELECT 1"
+```
+
+In the driver: host `127.0.0.1`, port `3307`, user `root`, SSL disabled. With `--auth-password`, use that password. A wrong password is still errno 1045.
+
+**Also**: Every `v*` GitHub Release now includes downloadable `rusql-server` and `rusql-cli` builds for Linux x86_64, Linux aarch64, macOS Apple silicon, macOS Intel, Windows x64, and Windows ARM64. Linux archives are static. Windows archives do not need a separate Visual C++ runtime. `SHA256SUMS` is on the release. `v0.1.0-rc4` is included. This is still a developer preview, not a MySQL 8.0 drop-in.
 
 ```bash
 # Linux or macOS, after unpacking the archive for this machine

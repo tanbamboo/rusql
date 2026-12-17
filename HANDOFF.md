@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Last updated | 2026-12-16 |
+| Last updated | 2026-12-17 |
 | Branch | `main` |
 | Next step | `v0.1.0-rc4` release assets are attached: Linux x86_64, Linux aarch64, macOS Apple silicon, macOS Intel, Windows x64, Windows ARM64, and `SHA256SUMS`. https://github.com/tanbamboo/rusql/releases/tag/v0.1.0-rc4. `.github/workflows/release.yml` builds the same set on every later `v*` tag. The publish job sets `GH_REPO` because it does not check out the tree. `VERSION()` stays `8.0.33-rusql`. **#362 (M209) and #363 (M210) stay open.** Ultimate MySQL 8.0 goal is **not** complete. |
 
@@ -52,6 +52,7 @@
 
 ## Recent Progress
 
+- **SQLTools / DataGrip login** — A successful `caching_sha2_password` handshake is one OK packet. rusql does not send `AuthMoreData` (`0x01 0x03`) first. mysql2 aborted on that prefix with `AuthPluginMoreData received but no auth plugin instance found`. Clients that leave `CLIENT_DEPRECATE_EOF` unset, including that driver, get an EOF packet between column definitions and rows. RSA full auth still starts with `0x01 0x04`. SBFP-20261217-001. Does **not** complete MySQL 8.0.
 - **User feedback workflow** — Features and bugfixes merge into `main` only through an independent pull request. A user bug is appended to `docs/user_feedback/bugs.md` and analyzed in `docs/sbfp_logs.md`. A feature request is appended to `docs/user_feedback/feats.md` and analyzed in `docs/sip_logs.md`, then the product specification and related ADRs are updated. Non-English feedback stores the original text and an English translation; later steps use the English text. Workflow: [user-feedback.md](docs/en/workflows/user-feedback.md) (+ zh-CN). Does **not** complete MySQL 8.0.
 - **0.1.0-rc4 developer preview** — Workspace version `0.1.0-rc4`. `VERSION()` stays `8.0.33-rusql`. Fundamental suite 98 match, 0 difference, 0 gap. `mysql-diff` compared 782 steps across 133 suites, exit 0. Checklist bugs #465–#504 closed (one PR each). M202–M208 closed. **#362 and #363 stay open.** Not a MySQL 8.0 drop-in. Reports: [v0.1.0-rc4-test-report.md](docs/en/reports/v0.1.0-rc4-test-report.md), [fundamental-protocol-suite-2026-12-16-rc4.md](docs/en/reports/fundamental-protocol-suite-2026-12-16-rc4.md).
 - **MariaDB mariadb-test slice** — Ubuntu `mariadb-test` 10.11.14 against `rusql-server 0.1.0-rc3` on port 3326. Direct client: 30 `main` cases, 0 pass, 11 protocol, 19 SQL. No case compared a `.result` file. The 0 is the MariaDB client leaving `CLIENT_DEPRECATE_EOF` unset, plus first-statement rejects that are mostly `mtr` helpers. It is not a fundamental-SQL comparison. Report: [mariadb-test-rusql-2026-12-16.md](docs/en/reports/mariadb-test-rusql-2026-12-16.md) (+ zh-CN), section "Why 0 of 30 passed". Does **not** complete MySQL 8.0 and does not replace `mysql-diff`.

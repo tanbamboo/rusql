@@ -52,7 +52,7 @@ cargo run -p rusql-server -- --port 3307 --data-dir ./rusql-data
 
 ### 可选密码验证
 
-默认握手插件为 `caching_sha2_password`（MySQL 8）。`--auth-password` 启用密码校验。
+默认握手插件为 `caching_sha2_password`（MySQL 8）。登录成功时服务器只回一个 OK 包，不会先发 `AuthMoreData`（`0x01 0x03`）。因此 VS Code SQLTools 和 DataGrip 的 MySQL 驱动（mysql2）可以在关闭 SSL 时连上。`--auth-password` 启用密码校验。
 
 ```bash
 cargo run -p rusql-server -- --port 3307 --auth-password 你的密码
