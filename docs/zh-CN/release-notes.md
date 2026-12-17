@@ -8,7 +8,16 @@
 
 ## 未发布
 
-**内容**：每个 `v*` GitHub Release 都会附上可下载的 `rusql-server` 和 `rusql-cli`，覆盖 Linux x86_64、Linux aarch64、macOS Apple 芯片、macOS Intel、Windows x64 和 Windows ARM64。Linux 压缩包是静态链接。Windows 压缩包不需要单独安装 Visual C++ 运行库。发布页上有 `SHA256SUMS`。`v0.1.0-rc4` 是第一份带这些文件的发布。这仍是开发者预览，不是 MySQL 8.0 即插即用。
+**内容**：VS Code SQLTools 和 DataGrip 的 MySQL 驱动（mysql2）可以登录并执行查询。`caching_sha2_password` 握手成功时只回一个 OK 包。rusql 不会在 OK 之前发送 `AuthMoreData`（`0x01 0x03`）。mysql2 把这个字节当成插件续传，在没有认证插件实例时会以 `AuthPluginMoreData received but no auth plugin instance found` 中断。这个驱动不设置 `CLIENT_DEPRECATE_EOF`，因此结果集现在会在列定义和行之间带上 EOF 包。驱动关于 `authProtocol` 和 `enableSsl` 的警告是未使用的选项。RSA 完整认证仍然以 `0x01 0x04` 开始。已经设置 `CLIENT_DEPRECATE_EOF` 的客户端看到的结果包与以前相同。
+
+```bash
+cargo run -p rusql-server -- --port 3307 --data-dir ./rusql-data
+mysql --protocol=TCP -h 127.0.0.1 -P 3307 -u root --ssl-mode=DISABLED -e "SELECT 1"
+```
+
+在驱动里：主机 `127.0.0.1`，端口 `3307`，用户 `root`，关闭 SSL。如果用了 `--auth-password`，就填那个密码。密码错误仍然是 errno 1045。
+
+**另外**：每个 `v*` GitHub Release 都会附上可下载的 `rusql-server` 和 `rusql-cli`，覆盖 Linux x86_64、Linux aarch64、macOS Apple 芯片、macOS Intel、Windows x64 和 Windows ARM64。Linux 压缩包是静态链接。Windows 压缩包不需要单独安装 Visual C++ 运行库。发布页上有 `SHA256SUMS`。`v0.1.0-rc4` 是第一份带这些文件的发布。这仍是开发者预览，不是 MySQL 8.0 即插即用。
 
 ```bash
 # 解压本机对应的压缩包后（Linux 或 macOS）

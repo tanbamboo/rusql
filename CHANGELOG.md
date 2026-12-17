@@ -7,6 +7,10 @@ User-friendly summaries and verification steps: [docs/en/release-notes.md](docs/
 
 ## [Unreleased]
 
+### Fixed
+
+- A successful `caching_sha2_password` login is one OK packet. rusql no longer sends `AuthMoreData` (`0x01 0x03`) before that OK. Clients that do not set `CLIENT_DEPRECATE_EOF`, including VS Code SQLTools and the DataGrip MySQL driver (mysql2), also receive the EOF packet between column definitions and rows, so `SELECT 1` returns. RSA full auth still starts with `0x01 0x04`. Clients that set `CLIENT_DEPRECATE_EOF` keep the same result packets as before.
+
 ### Added
 
 - Agents keep `main` free of direct feature and bugfix commits. A user bug is appended to `docs/user_feedback/bugs.md` and a structured proposal to `docs/sbfp_logs.md`. A feature request is appended to `docs/user_feedback/feats.md` and `docs/sip_logs.md`, and the product specification and related ADRs are updated before the code. Feedback that is not entirely in English is stored as the original text plus an English translation. Workflow: [en](docs/en/workflows/user-feedback.md) · [zh-CN](docs/zh-CN/workflows/user-feedback.md).

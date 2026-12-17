@@ -365,6 +365,22 @@ impl WireClient {
         (seq, payload)
     }
 
+    fn metadata_eof_expected(&self) -> bool {
+        !deprecate_eof_negotiated(self.client_capabilities(), SERVER_CAPABILITIES)
+    }
+
+    async fn skip_metadata_eof(&mut self, seq: &mut u8) {
+        if !self.metadata_eof_expected() {
+            return;
+        }
+        let (_s, packet) = self.read_packet_strict(*seq).await;
+        assert!(
+            self.is_row_terminator(&packet),
+            "expected metadata EOF before rows: {packet:?}"
+        );
+        *seq = seq.wrapping_add(1);
+    }
+
     fn is_row_terminator(&self, packet: &[u8]) -> bool {
         let caps = self.client_capabilities();
         is_resultset_terminator_with_caps(
@@ -749,6 +765,13 @@ impl WireClient {
                     col_types
                 };
                 let mut rows = Vec::new();
+                if self.metadata_eof_expected() && col_count > 0 {
+                    let (_s, packet) = read_packet(&mut self.stream).await.unwrap();
+                    assert!(
+                        self.is_row_terminator(&packet),
+                        "expected metadata EOF before binary rows: {packet:?}"
+                    );
+                }
                 loop {
                     let (_s, packet) = read_packet(&mut self.stream).await.unwrap();
                     if self.is_row_terminator(&packet) {
@@ -785,6 +808,7 @@ impl WireClient {
                     columns.push(column_name_from_definition(&def).unwrap());
                 }
                 let mut rows = Vec::new();
+                self.skip_metadata_eof(&mut seq).await;
                 loop {
                     let (_s, packet) = self.read_packet_strict(seq).await;
                     if self.is_row_terminator(&packet) {

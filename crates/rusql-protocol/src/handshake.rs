@@ -24,9 +24,8 @@ pub const ER_HANDSHAKE_ERROR: u16 = 1043;
 pub const ER_SECURE_TRANSPORT_REQUIRED: u16 = 3159;
 
 use crate::auth::{
-    auth_more_data_fast_auth_ok, auth_more_data_full_auth_required, auth_more_data_public_key,
-    is_empty_password_auth, is_public_key_request, verify_auth_with_fallback,
-    verify_caching_sha2_fast, CachingSha2RsaKeys,
+    auth_more_data_full_auth_required, auth_more_data_public_key, is_empty_password_auth,
+    is_public_key_request, verify_auth_with_fallback, verify_caching_sha2_fast, CachingSha2RsaKeys,
 };
 const AUTH_PLUGIN_NATIVE: &str = crate::auth::AUTH_PLUGIN_NATIVE;
 const AUTH_PLUGIN_CACHING_SHA2: &str = crate::auth::AUTH_PLUGIN_CACHING_SHA2;
@@ -627,31 +626,15 @@ where
         .await;
     }
 
-    if config.auth_plugin == AUTH_PLUGIN_CACHING_SHA2 {
-        if is_empty_password_auth(&response.auth_response) {
-            write_packet(
-                stream,
-                auth_seq,
-                &encode_ok_for_client(response.capabilities),
-            )
-            .await?;
-        } else {
-            write_packet(stream, auth_seq, &auth_more_data_fast_auth_ok()).await?;
-            write_packet(
-                stream,
-                auth_seq.wrapping_add(1),
-                &encode_ok_for_client(response.capabilities),
-            )
-            .await?;
-        }
-    } else {
-        write_packet(
-            stream,
-            auth_seq,
-            &encode_ok_for_client(response.capabilities),
-        )
-        .await?;
-    }
+    // One OK packet. A leading AuthMoreData (`0x01 0x03`) makes mysql2 abort
+    // when the handshake response already carried the scramble and no plugin
+    // instance exists (SQLTools and the VS Code DataGrip MySQL driver).
+    write_packet(
+        stream,
+        auth_seq,
+        &encode_ok_for_client(response.capabilities),
+    )
+    .await?;
 
     Ok(HandshakeSession {
         connection_id: handshake.connection_id,
@@ -724,31 +707,13 @@ where
         .await;
     }
 
-    if config.auth_plugin == AUTH_PLUGIN_CACHING_SHA2 {
-        if is_empty_password_auth(&synthetic_response.auth_response) {
-            write_packet(
-                stream,
-                1,
-                &encode_ok_for_client(session.client_capabilities),
-            )
-            .await?;
-        } else {
-            write_packet(stream, 1, &auth_more_data_fast_auth_ok()).await?;
-            write_packet(
-                stream,
-                2,
-                &encode_ok_for_client(session.client_capabilities),
-            )
-            .await?;
-        }
-    } else {
-        write_packet(
-            stream,
-            1,
-            &encode_ok_for_client(session.client_capabilities),
-        )
-        .await?;
-    }
+    // Same as login: fast-auth success is OK, not AuthMoreData then OK.
+    write_packet(
+        stream,
+        1,
+        &encode_ok_for_client(session.client_capabilities),
+    )
+    .await?;
 
     Ok(HandshakeSession {
         connection_id: session.connection_id,
@@ -879,10 +844,11 @@ where
     }
 
     if verify_caching_sha2_fast(password, scramble, &response.auth_response) {
-        write_packet(stream, initial_seq, &auth_more_data_fast_auth_ok()).await?;
+        // Direct OK. mysql2 raises "AuthPluginMoreData received but no auth
+        // plugin instance found" when this success is prefixed with 0x01 0x03.
         write_packet(
             stream,
-            initial_seq.wrapping_add(1),
+            initial_seq,
             &encode_ok_for_client(response.capabilities),
         )
         .await?;
@@ -1257,7 +1223,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn caching_sha2_nonempty_auth_gets_fast_auth_then_ok() {
+    async fn caching_sha2_nonempty_auth_gets_direct_ok() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
 
@@ -1296,15 +1262,65 @@ mod tests {
         let len = u32::from_le_bytes([hdr[0], hdr[1], hdr[2], 0]) as usize;
         payload.resize(len, 0);
         client.read_exact(&mut payload).await.unwrap();
-        assert_eq!(payload, [0x01, 0x03]);
+        assert_eq!(payload[0], 0x00, "non-empty auth must not be AuthMoreData");
+        assert_eq!(payload.len(), 7, "OK packet bytes: {:02x?}", payload);
+
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn caching_sha2_fast_auth_match_is_direct_ok() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let config = HandshakeConfig {
+            auth_credentials: Some(AuthCredentials {
+                username: "root".into(),
+                password: "secret".into(),
+            }),
+            ..HandshakeConfig::default()
+        };
+
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            server_handshake(&mut stream, &config, 7, "%")
+                .await
+                .unwrap()
+        });
+
+        let mut client = TcpStream::connect(addr).await.unwrap();
+        let mut hdr = [0u8; 4];
+        client.read_exact(&mut hdr).await.unwrap();
+        let len = u32::from_le_bytes([hdr[0], hdr[1], hdr[2], 0]) as usize;
+        let mut payload = vec![0u8; len];
+        client.read_exact(&mut payload).await.unwrap();
+        let hs = InitialHandshake::decode_payload(&payload).unwrap();
+        let auth = crate::auth::caching_sha2_fast_scramble("secret", &hs.scramble);
+
+        let response = HandshakeResponse {
+            capabilities: CLIENT_PROTOCOL_41
+                | CLIENT_PLUGIN_AUTH
+                | CLIENT_SECURE_CONNECTION
+                | CLIENT_PLUGIN_AUTH_LENENC,
+            username: "root".into(),
+            auth_response: auth.to_vec(),
+            database: None,
+            auth_plugin: Some(AUTH_PLUGIN_CACHING_SHA2.into()),
+            connect_attributes: vec![],
+            charset: 255,
+        };
+        client
+            .write_all(&PacketWriter::encode(1, &response.encode_payload()))
+            .await
+            .unwrap();
 
         client.read_exact(&mut hdr).await.unwrap();
         let len = u32::from_le_bytes([hdr[0], hdr[1], hdr[2], 0]) as usize;
         payload.resize(len, 0);
         client.read_exact(&mut payload).await.unwrap();
-        assert_eq!(payload[0], 0x00);
+        assert_eq!(payload[0], 0x00, "matched fast auth must not be 0x01 0x03");
+        assert_eq!(payload.len(), 7, "OK packet bytes: {:02x?}", payload);
 
-        let _ = server.await;
+        server.await.unwrap();
     }
 
     #[test]

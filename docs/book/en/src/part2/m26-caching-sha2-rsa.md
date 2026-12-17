@@ -8,7 +8,7 @@ M7 implemented `caching_sha2_password` **fast-path** only (32-byte SHA256 scramb
 
 ## Decision
 
-- On fast-auth success: `AuthMoreData(0x01, 0x03)` then OK (MySQL-compatible).
+- On fast-auth success: one OK packet. rusql does not send `AuthMoreData(0x01, 0x03)` first. mysql2 (VS Code SQLTools and the DataGrip MySQL driver) aborts on that prefix when it has no auth plugin instance.
 - On empty/non-fast initial response: `AuthMoreData(0x01, 0x04)` → client `0x02` → server PEM → RSA-OAEP(SHA1) encrypted XOR-scrambled password.
 - Generate 2048-bit RSA key pair when `--auth-password` is enabled.
 - Keep `mysql_native_password` single-round path unchanged.

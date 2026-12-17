@@ -244,9 +244,10 @@ mod tests {
         assert_eq!(col0, "id");
         assert_eq!(col1, "name");
 
-        let row = decode_text_row(&packets[3]).unwrap();
+        assert_eq!(packets[3][0], 0xFE);
+        let row = decode_text_row(&packets[4]).unwrap();
         assert_eq!(row, vec!["1", "alice"]);
-        assert_eq!(packets[4][0], 0xFE);
-        assert_eq!(packets.len(), 5);
+        assert_eq!(packets[5][0], 0xFE);
+        assert_eq!(packets.len(), 6);
     }
 }
