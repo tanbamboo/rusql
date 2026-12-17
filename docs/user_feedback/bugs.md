@@ -51,3 +51,13 @@ Ignoring invalid configuration option passed to Connection: authProtocol. This i
 Ignoring invalid configuration option passed to Connection: enableSsl. This is currently a warning, but in future versions of MySQL2, an error will be thrown if you pass an invalid configuration option to a Connection
 [1797469727481] ERROR (ls): {"code":-1,"data":{"driver":"MySQL","driverOptions":{"mysqlOptions":{"authProtocol":"default","enableSsl":"Disabled"}}},"name":"Error"}
     ns: "conn"
+
+## 2026-12-17T10:42:00+08:00
+
+**Source**: chat
+
+**Raw**:
+
+when click on the connection, I got error message: 
+
+Request connection/GetChildrenForTreeItemRequest failed with message: unknown column 'catalog_name'

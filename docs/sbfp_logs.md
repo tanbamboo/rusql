@@ -39,3 +39,21 @@ Write the proposal from the English text. Fields and the following implementatio
 | Risks | A client that insists on `0x01 0x03` before OK. libmysqlclient, Connector/J, go-sql-driver, and mysql2 treat a `0x00` OK packet as login success. The rusql replica client already accepts a leading OK and still accepts `0x01 0x03` from a MySQL primary. |
 | Branch | `cursor/sqltools-caching-sha2-ok-c762` |
 | Pull request | https://github.com/tanbamboo/rusql/pull/561 |
+
+## SBFP-20261217-002
+
+| Field | Content |
+|-------|---------|
+| Recorded | 2026-12-17T10:42:00+08:00 |
+| Raw | [2026-12-17T10:42:00+08:00](user_feedback/bugs.md#2026-12-17t1042000800) |
+| Summary | Expanding a VS Code SQLTools / DataGrip MySQL connection fails with `unknown column 'catalog_name'`. |
+| Expected | Clicking the open connection lists its databases in the tree. |
+| Actual | `connection/GetChildrenForTreeItemRequest` fails with `unknown column 'catalog_name'`. Login already succeeds. |
+| Reproduction | Same driver as SBFP-20261217-001 (`bshashikiran.vscode-datagrip-driver-mysql`, mysql2). Connect, then click the connection node. The driver runs its database list against `information_schema.schemata`, selecting `catalog_name`. |
+| Suspected cause | SQLTools `fetchDatabases` selects `schema_name` and `catalog_name` from `information_schema.schemata`, plus two string literals, and orders by `schema_name <> '<database>'`. rusql's `SCHEMATA` view has `SCHEMA_NAME`, `DEFAULT_CHARACTER_SET_NAME`, and `DEFAULT_COLLATION_NAME` only. Projection stops on `catalog_name` before the literals are evaluated. MySQL's catalog name for every schema is `def`. |
+| Acceptance criteria | `SELECT catalog_name FROM information_schema.schemata` returns `def` for each schema. The SQLTools database-list statement (string literals, `NOT IN` / `OR`, and `ORDER BY schema_name <> '…', schema_name`) returns one row per visible schema with catalog `def`, the named database first. `SELECT SCHEMA_NAME, DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME` is unchanged. `SQL_PATH` stays an unknown column. |
+| File boundaries | `crates/rusql-executor/src/info_schema.rs`, `crates/rusql-executor/src/lib.rs`, `crates/rusql-server/compat/basic.json`, `docs/user_feedback/bugs.md`, `docs/sbfp_logs.md`, `docs/en/user-guide.md`, `docs/zh-CN/user-guide.md`, `CHANGELOG.md`, `docs/en/release-notes.md`, `docs/zh-CN/release-notes.md`, `HANDOFF.md` |
+| Negative constraints | Do not change charset or collation values. Do not add `SQL_PATH` or `DEFAULT_ENCRYPTION`. Do not change who may log in. |
+| Risks | `SELECT * FROM information_schema.SCHEMATA` gains a leading `CATALOG_NAME` column. Clients that read that star list by position and expect the schema name in column 0 must use `SCHEMA_NAME`. Named selects are unchanged. |
+| Branch | `cursor/sqltools-schemata-catalog-c762` |
+| Pull request | |
