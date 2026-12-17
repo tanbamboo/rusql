@@ -56,4 +56,4 @@ Write the proposal from the English text. Fields and the following implementatio
 | Negative constraints | Do not change charset or collation values. Do not add `SQL_PATH` or `DEFAULT_ENCRYPTION`. Do not change who may log in. |
 | Risks | `SELECT * FROM information_schema.SCHEMATA` gains a leading `CATALOG_NAME` column. Clients that read that star list by position and expect the schema name in column 0 must use `SCHEMA_NAME`. Named selects are unchanged. |
 | Branch | `cursor/sqltools-schemata-catalog-c762` |
-| Pull request | |
+| Pull request | https://github.com/tanbamboo/rusql/pull/562 |
