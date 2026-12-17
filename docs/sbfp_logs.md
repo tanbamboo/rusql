@@ -110,4 +110,4 @@ Write the proposal from the English text. Fields and the following implementatio
 | Negative constraints | Do not change the `SELECT *` column list of `information_schema.STATISTICS`. Do not treat a single-quoted string as a column name. Do not count NULL column cells in `COUNT(column)`. |
 | Risks | `COUNT(1)` and any other non-null literal argument count every row, including rows whose columns are NULL. `ORDER BY "alias"` follows a double-quoted output name. `WHERE 1 = 1` is a constant comparison. `information_schema.STATISTICS.TABLE_SCHEMA` is the table's schema. |
 | Branch | `cursor/sqltools-show-records-c762` |
-| Pull request | |
+| Pull request | https://github.com/tanbamboo/rusql/pull/565 |
