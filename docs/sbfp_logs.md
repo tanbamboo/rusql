@@ -21,3 +21,21 @@ Write the proposal from the English text. Fields and the following implementatio
 | Risks | |
 | Branch | |
 | Pull request | URL once opened |
+
+## SBFP-20261217-001
+
+| Field | Content |
+|-------|---------|
+| Recorded | 2026-12-17T09:16:12+08:00 |
+| Raw | [2026-12-17T09:16:12+08:00](user_feedback/bugs.md#2026-12-17t0916120800) |
+| Summary | VS Code SQLTools / DataGrip MySQL (mysql2) cannot log in: `AuthPluginMoreData received but no auth plugin instance found`. |
+| Expected | The saved connection opens, and a following query such as `SELECT 1` runs. |
+| Actual | Connect and Test Connection fail during the handshake. mysql2 warns that `authProtocol` and `enableSsl` are not connection options, then throws because it received AuthMoreData with no auth plugin instance. |
+| Reproduction | VS Code extension `bshashikiran.vscode-datagrip-driver-mysql`, driver MySQL, `mysqlOptions.authProtocol` `default`, `enableSsl` `Disabled`, connection name `rusql`. The server answers the handshake before any SQL. |
+| Suspected cause | A successful `caching_sha2_password` fast auth, including every non-empty login while password checks are off, is `AuthMoreData` (`0x01 0x03`) and then OK. mysql2 installs an auth plugin instance only for a multi-step exchange. The DataGrip driver passes `authProtocol`, which mysql2 ignores, and often completes the first scramble inside the handshake response (or falls back to `mysql_native_password`) without that instance. The next payload byte `0x01` is AuthMoreData, and mysql2 aborts. The `authProtocol` / `enableSsl` lines are warnings, not the failure. Full authentication (`0x01 0x04`) is a separate path and is not what this log shows. |
+| Acceptance criteria | A non-empty dev-mode login receives one OK packet and no `0x01` packet. A password that matches the fast-auth scramble receives one OK packet and no `0x01 0x03`. RSA full auth still begins with `0x01 0x04`. `mysql_native_password` success stays one OK packet. mysql2 with `authProtocol` left unset can run `SELECT 1`. |
+| File boundaries | `crates/rusql-protocol/src/handshake.rs`, `docs/user_feedback/bugs.md`, `docs/sbfp_logs.md`, `docs/en/user-guide.md`, `docs/zh-CN/user-guide.md`, `docs/book/en/src/part2/m26-caching-sha2-rsa.md`, `docs/book/zh-CN/src/part2/m26-caching-sha2-rsa.md`, `CHANGELOG.md`, `docs/en/release-notes.md`, `docs/zh-CN/release-notes.md`, `HANDOFF.md` |
+| Negative constraints | Do not change who may log in, password hashing, the RSA full-auth exchange, or `mysql_native_password`. Do not require TLS for this connection. |
+| Risks | A client that insists on `0x01 0x03` before OK. libmysqlclient, Connector/J, go-sql-driver, and mysql2 treat a `0x00` OK packet as login success. The rusql replica client already accepts a leading OK and still accepts `0x01 0x03` from a MySQL primary. |
+| Branch | `cursor/sqltools-caching-sha2-ok-c762` |
+| Pull request | |
