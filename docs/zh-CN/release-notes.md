@@ -17,6 +17,9 @@
 - `SELECT ''` 是空白且非 NULL 的字符串。`SELECT 1 << 2` 返回 `4`。`SELECT 1 FROM dual` 返回一行。
 - `WHERE NOT (a AND 1)` 会丢掉 NULL 行。`SET @a=0, @b=0` 会设置两个变量。未设置的列注释或索引注释是空白字符串。
 - 以 MySQL 8.0 为准的 MariaDB `mariadb-test` 首个失败点见 [mariadb-test-fixes-2026-12-21.md](reports/mariadb-test-fixes-2026-12-21.md)。`bool` 和 `bulk_replace` 一致。
+- 唯一索引接受两个 NULL。`LIKE 'hakan\\%'` 匹配字面量 `hakan%`。`LIMIT 2, -1` 返回 errno 1064。`CREATE TABLE t (a INT KEY, b INT)` 在 `a` 上建立主键。
+- `SELECT f1 FROM t1 GROUP BY 1` 返回分组后的值。`INSERT IGNORE INTO t1 VALUES ('0000-00-00')` 写入该日期。`SELECT a, COUNT(*) FROM t1 WHERE 0` 返回 errno 1140。`STR_TO_DATE('2007-10-09','%Y-%m-%d')` 返回 `2007-10-09`。`PASSWORD('x')` 返回 errno 1064。`FLUSH STATUS` 成功。`SELECT * FROM t1 HAVING f1 = 'zz'` 返回 errno 1525。
+- `CREATE VIEW v1 AS SELECT 1 AS x` 之后执行 `ALTER VIEW v1 AS SELECT 2 AS y`，`SELECT * FROM v1` 返回 `2`。`ALTER VIEW v1 AS SELECT 1 AS \` \`` 返回 errno 1166。`SELECT 1 n` 的列名是 `n`。`SELECT NO_SUCH_FUNC(1)` 返回 errno 1305。
 
 ```sql
 SELECT 1, 2;

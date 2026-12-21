@@ -42,6 +42,7 @@ pub(crate) enum Predicate {
         column: String,
         pattern: String,
         negated: bool,
+        escape: Option<String>,
     },
     Between {
         column: String,
@@ -391,16 +392,28 @@ fn parse_predicate(expr: &Expr) -> Result<Predicate, ExecError> {
             negated,
             expr: inner,
             pattern,
-            escape_char: _,
+            escape_char,
             any: _,
-        } => match expr_column_name(inner) {
-            Ok(column) => Ok(Predicate::Like {
-                column,
-                pattern: expr_to_string(pattern)?,
-                negated: *negated,
-            }),
-            Err(_) => Ok(Predicate::Expr(Box::new(expr.clone()))),
-        },
+        } => {
+            if let Some(escape) = escape_char {
+                let len = escape.chars().count();
+                if len > 1 || (len == 0 && rusql_sql::no_backslash_escapes()) {
+                    return Err(ExecError::Mysql {
+                        code: 1210,
+                        message: rusql_i18n::messages::sql_wrong_arguments("ESCAPE"),
+                    });
+                }
+            }
+            match expr_column_name(inner) {
+                Ok(column) => Ok(Predicate::Like {
+                    column,
+                    pattern: expr_to_string(pattern)?,
+                    negated: *negated,
+                    escape: escape_char.clone(),
+                }),
+                Err(_) => Ok(Predicate::Expr(Box::new(expr.clone()))),
+            }
+        }
         Expr::Between {
             expr: inner,
             negated,
@@ -580,9 +593,7 @@ fn row_matches_predicate_impl(
 ) -> Tri {
     match pred {
         Predicate::Compare(p) => {
-            let col_idx = columns
-                .iter()
-                .position(|c| c.eq_ignore_ascii_case(&p.column));
+            let col_idx = crate::column_ref::resolve_column_index(columns, &p.column).ok();
             match col_idx {
                 Some(i) => row
                     .get(i)
@@ -607,7 +618,7 @@ fn row_matches_predicate_impl(
             }
         }
         Predicate::IsNull { column } => {
-            let col_idx = columns.iter().position(|c| c.eq_ignore_ascii_case(column));
+            let col_idx = crate::column_ref::resolve_column_index(columns, column).ok();
             tri_from_bool(
                 col_idx
                     .and_then(|i| row.get(i))
@@ -616,7 +627,7 @@ fn row_matches_predicate_impl(
             )
         }
         Predicate::IsNotNull { column } => {
-            let col_idx = columns.iter().position(|c| c.eq_ignore_ascii_case(column));
+            let col_idx = crate::column_ref::resolve_column_index(columns, column).ok();
             tri_from_bool(
                 col_idx
                     .and_then(|i| row.get(i))
@@ -628,14 +639,15 @@ fn row_matches_predicate_impl(
             column,
             pattern,
             negated,
+            escape,
         } => {
-            let col_idx = columns.iter().position(|c| c.eq_ignore_ascii_case(column));
+            let col_idx = crate::column_ref::resolve_column_index(columns, column).ok();
             let matched = match col_idx {
                 Some(i) => match row.get(i) {
                     Some(cell) if is_null_cell(cell) => Tri::Unknown,
                     Some(cell) => {
                         let collation = collation_at(column_collations, i);
-                        tri_from_bool(like_match(cell, pattern, collation))
+                        tri_from_bool(like_match(cell, pattern, escape.as_deref(), collation))
                     }
                     None => Tri::False,
                 },
@@ -653,7 +665,7 @@ fn row_matches_predicate_impl(
             high,
             negated,
         } => {
-            let col_idx = columns.iter().position(|c| c.eq_ignore_ascii_case(column));
+            let col_idx = crate::column_ref::resolve_column_index(columns, column).ok();
             let matched = match col_idx {
                 Some(i) => match row.get(i) {
                     Some(cell) if is_null_cell(cell) => Tri::Unknown,
@@ -676,7 +688,7 @@ fn row_matches_predicate_impl(
             values,
             negated,
         } => {
-            let col_idx = columns.iter().position(|c| c.eq_ignore_ascii_case(column));
+            let col_idx = crate::column_ref::resolve_column_index(columns, column).ok();
             let matched = match col_idx {
                 Some(i) => match row.get(i) {
                     Some(cell) if is_null_cell(cell) => Tri::Unknown,
@@ -774,21 +786,15 @@ fn compare_values(cell: &str, op: CompareOp, literal: &str, collation: Collation
     }
 }
 
-/// SQL LIKE with `%` wildcard only (M45).
-fn like_match(cell: &str, pattern: &str, collation: Collation) -> bool {
-    if pattern == "%" {
-        return true;
-    }
-    if let Some(middle) = pattern.strip_prefix('%').and_then(|s| s.strip_suffix('%')) {
-        return !middle.is_empty() && cell.contains(middle);
-    }
-    if let Some(prefix) = pattern.strip_suffix('%') {
-        return cell.starts_with(prefix);
-    }
-    if let Some(suffix) = pattern.strip_prefix('%') {
-        return cell.ends_with(suffix);
-    }
-    cell == pattern || collation.eq(cell, pattern)
+/// SQL LIKE with `%` and `_`. Default escape is `\` unless `NO_BACKSLASH_ESCAPES`.
+fn like_match(cell: &str, pattern: &str, escape: Option<&str>, collation: Collation) -> bool {
+    let escape = match escape {
+        Some("") => None,
+        Some(text) => text.chars().next(),
+        None if rusql_sql::no_backslash_escapes() => None,
+        None => Some('\\'),
+    };
+    crate::expr::sql_like_match(sql_text(cell), pattern, escape, collation)
 }
 
 fn between_inclusive(cell: &str, low: &str, high: &str, collation: Collation) -> bool {
@@ -858,16 +864,8 @@ fn lookup_predicate_key(expr: &Expr) -> Result<String, ExecError> {
 }
 
 fn expr_column_name(expr: &Expr) -> Result<String, ExecError> {
-    match expr {
-        Expr::Identifier(id) => Ok(id.value.clone()),
-        Expr::CompoundIdentifier(parts) => parts
-            .last()
-            .map(|id| id.value.clone())
-            .ok_or_else(|| ExecError::Message("empty compound identifier".into())),
-        other => Err(ExecError::Message(format!(
-            "unsupported WHERE column: {other:?}"
-        ))),
-    }
+    crate::column_ref::column_ref_name(expr)
+        .ok_or_else(|| ExecError::Message(format!("unsupported WHERE column: {expr:?}")))
 }
 
 fn eval_predicate_key(row: &Row, columns: &[String], key: &str) -> Option<String> {

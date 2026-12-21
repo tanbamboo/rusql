@@ -16,7 +16,7 @@
 
 ## 快速开始
 
-从 [v0.1.0-rc5 发布页](https://github.com/tanbamboo/rusql/releases/tag/v0.1.0-rc5) 下载对应系统的压缩包。之后每个 `v*` 标签都会附上同一组文件：Linux x86_64、Linux aarch64、macOS Apple 芯片、macOS Intel、Windows x64 和 Windows ARM64。Linux 包是静态链接。核对 `SHA256SUMS` 后解压，在 3307 端口运行 `rusql-server`（Windows 上是 `rusql-server.exe`）。见 [user-guide.md](user-guide.md)。
+从 [v0.1.0-rc5 发布页](https://github.com/tanbamboo/rusql/releases/tag/v0.1.0-rc5) 下载对应系统的压缩包。之后每个 `v*` 标签都会附上同一组文件：Linux x86_64、Linux aarch64、macOS Apple 芯片、macOS Intel、Windows x64 和 Windows ARM64。Linux 包是静态链接。核对 `SHA256SUMS` 后解压，在 3307 端口运行 `rusql-server`（Windows 上是 `rusql-server.exe`）。见 [user-guide.md](user-guide.md)。`GROUP BY 1`、`STR_TO_DATE`、`GROUP_CONCAT`、`FLUSH STATUS`，以及 `INSERT IGNORE` 写入 `0000-00-00`，按该指南中的 MySQL 8.0 检查执行。
 
 从源码构建：
 

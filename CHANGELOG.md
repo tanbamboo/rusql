@@ -23,6 +23,11 @@ User-friendly summaries and verification steps: [docs/en/release-notes.md](docs/
 - `AND`, `OR`, and `NOT` use SQL NULL logic. A zero `DATE` returns errno 1292. `CREATE TABLE ... KEY (...)` creates the index. The 30-file MariaDB `mariadb-test` classification is [mariadb-test-fixes-2026-12-21.md](docs/en/reports/mariadb-test-fixes-2026-12-21.md).
 - `WHERE` keeps a row only when the predicate is TRUE. `NOT (a BETWEEN ...)` drops a NULL row. `HIGH_NOT_PRECEDENCE` parses `NOT a BETWEEN` as `(NOT a) BETWEEN`. `SET sql_mode=default` restores the default mode.
 - `SET @a=0, @b=0` assigns both variables and returns one OK packet. An unset `information_schema` comment is a blank string, and `CHAR_LENGTH` of that comment is `0`. `main.bool` and `main.bulk_replace` match their MariaDB result files.
+- A unique index accepts more than one NULL. A duplicate non-NULL key returns errno 1062. With `NO_UNSIGNED_SUBTRACTION`, assigning `-1` to an unsigned integer stores `0`.
+- `LIKE` keeps the backslash in `\%`. `NO_BACKSLASH_ESCAPES` keeps every backslash, and a `LIKE` escape that is not one character returns errno 1210. `LIMIT 2, -1` returns errno 1064. `CREATE TABLE (a INT KEY, b INT)` creates a primary key. A blank view column name returns errno 1166.
+- A `USING` join returns errno 1052 when the column is ambiguous on the left side. `INSERT IGNORE` of an omitted `NOT NULL` integer stores `0`. `ORDER BY ... COLLATE latin1_german2_ci` on a `utf8mb4` column returns errno 1253.
+- `GROUP BY 1` groups by the first select expression. `INSERT IGNORE` stores `0000-00-00`. `SELECT a, COUNT(*)` without `GROUP BY` returns errno 1140. `STR_TO_DATE`, `FORMAT`, `GROUP_CONCAT`, and `FIND_IN_SET` run. `PASSWORD()` returns errno 1064. `FLUSH STATUS` succeeds. A missing `DROP FUNCTION` returns errno 1305. An invalid `DATE` comparison returns errno 1525. A multi-row scalar subquery returns errno 1242.
+- `ALTER VIEW` replaces a view and rejects a blank column name with errno 1166. A nested `JOIN ... ON ... ON` runs. `SELECT 1 n` names the column `n`. `SELECT 1 EXCEPT SELECT 2` names the column `1`. `CALL` keeps the procedure column name. A missing SQL function returns errno 1305.
 
 ## [0.1.0-rc5] - 2026-12-17
 

@@ -5,6 +5,7 @@ mod alter_index;
 mod analyze;
 mod check_constraint;
 mod clone;
+mod column_ref;
 mod create_table_ddl;
 mod cte;
 mod default_expr;
@@ -83,7 +84,8 @@ pub use table_lock::{
 };
 
 use crate::aggregate::{
-    execute_group_by, execute_scalar_aggregate, select_has_aggregate, select_has_group_by,
+    execute_group_by_with_session, execute_scalar_aggregate, select_has_aggregate,
+    select_has_group_by,
 };
 use crate::expr::{coerce_last_insert_id, eval_expr, expr_output_name, last_insert_id_expr_arg};
 use crate::fk::{
@@ -165,11 +167,107 @@ pub fn execute<E: StorageEngine>(
     for plan in plans {
         session.sql_calc_found_rows = false;
         session_var::sync_engine_sysvars(engine, session);
-        let result = execute_one(engine, session, plan, store)?;
+        let mut result = execute_one(engine, session, plan, store)?;
+        if statement_is_do(&session.statement_sql) {
+            // MySQL `DO` evaluates the expression and returns no result set.
+            if let QueryResult::Rows { .. } = result {
+                result = QueryResult::Ok { rows_affected: 0 };
+            }
+        }
+        if let QueryResult::Rows { columns, rows } = result {
+            result = finish_select_into(session, columns, rows)?;
+        } else {
+            let _ = rusql_sql::take_select_into_vars();
+        }
         apply_row_count(session, &result);
         results.push(result);
     }
     Ok(results)
+}
+
+fn reject_mixed_select_quantifiers(sql: &str) -> Result<(), ExecError> {
+    let trimmed = sql.trim_start();
+    let upper = trimmed.to_ascii_uppercase();
+    if !upper.starts_with("SELECT") {
+        return Ok(());
+    }
+    let mut rest = trimmed["SELECT".len()..].trim_start();
+    let mut seen_all = false;
+    let mut seen_distinct = false;
+    loop {
+        let upper_rest = rest.to_ascii_uppercase();
+        if upper_rest.starts_with("ALL")
+            && upper_rest[3..]
+                .chars()
+                .next()
+                .map_or(true, |ch| ch.is_whitespace())
+        {
+            seen_all = true;
+            rest = rest[3..].trim_start();
+        } else if upper_rest.starts_with("DISTINCT")
+            && upper_rest[8..]
+                .chars()
+                .next()
+                .map_or(true, |ch| ch.is_whitespace())
+        {
+            seen_distinct = true;
+            rest = rest[8..].trim_start();
+        } else {
+            break;
+        }
+    }
+    if seen_all && seen_distinct {
+        return Err(ExecError::Mysql {
+            code: 1221,
+            message: rusql_i18n::messages::sql_wrong_usage("ALL", "DISTINCT"),
+        });
+    }
+    Ok(())
+}
+
+fn finish_select_into(
+    session: &mut Session,
+    columns: Vec<String>,
+    rows: Vec<Row>,
+) -> Result<QueryResult, ExecError> {
+    let targets = rusql_sql::take_select_into_vars();
+    if targets.is_empty() {
+        return Ok(QueryResult::Rows { columns, rows });
+    }
+    if rows.len() > 1 {
+        return Err(ExecError::Mysql {
+            code: 1172,
+            message: rusql_i18n::messages::sql_subquery_no_1_row(),
+        });
+    }
+    if targets.len() != columns.len() {
+        return Err(ExecError::Message(
+            "SELECT INTO variable count does not match column count".into(),
+        ));
+    }
+    let values = rows
+        .first()
+        .cloned()
+        .unwrap_or_else(|| vec![String::new(); targets.len()]);
+    let mut vars = session
+        .user_vars
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    for (name, value) in targets.into_iter().zip(values) {
+        vars.insert(name, value);
+    }
+    Ok(QueryResult::Ok { rows_affected: 0 })
+}
+
+fn statement_is_do(sql: &str) -> bool {
+    let trimmed = sql.trim_start();
+    trimmed
+        .get(..2)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("DO"))
+        && trimmed
+            .as_bytes()
+            .get(2)
+            .map_or(true, |byte| byte.is_ascii_whitespace())
 }
 
 /// MySQL `ROW_COUNT()`: DML/DDL OK packets store `rows_affected`; result-set statements yield `-1`.
@@ -218,7 +316,15 @@ fn execute_one<E: StorageEngine>(
     privileges: &PrivilegeStore,
 ) -> Result<QueryResult, ExecError> {
     let Plan::Statement(stmt) = plan;
-    let high_not = crate::session_var::session_sql_mode(session)
+    crate::expr::clear_deterministic_function_cache();
+    subquery::reject_excessive_select_nesting(stmt)?;
+    let sql_mode = crate::session_var::session_sql_mode(session);
+    rusql_sql::set_no_backslash_escapes(
+        sql_mode
+            .split(',')
+            .any(|mode| mode.trim().eq_ignore_ascii_case("NO_BACKSLASH_ESCAPES")),
+    );
+    let high_not = sql_mode
         .split(',')
         .any(|mode| mode.trim().eq_ignore_ascii_case("HIGH_NOT_PRECEDENCE"));
     let prev_high_not = crate::where_filter::set_high_not_precedence(high_not);
@@ -351,6 +457,38 @@ fn execute_one_stmt<E: StorageEngine>(
                     "view '{view_name}' already exists"
                 )));
             }
+            reject_blank_view_columns(query)?;
+            let sql = query.to_string();
+            rusql_sql::parse(&sql).map_err(|e| ExecError::Message(e.to_string()))?;
+            session.catalog.create_view(ViewMeta {
+                name: view_name,
+                sql,
+            });
+            Ok(QueryResult::Ok { rows_affected: 0 })
+        }
+        Statement::AlterView {
+            name,
+            columns,
+            query,
+            ..
+        } => {
+            let view_name = resolve_object_storage_key(session, name)?;
+            if session.catalog.get_view(&view_name).is_none() {
+                let bare = view_name.rsplit('.').next().unwrap_or(view_name.as_str());
+                return Err(ExecError::Mysql {
+                    code: 1146,
+                    message: rusql_i18n::messages::sql_unknown_table(bare),
+                });
+            }
+            for column in columns {
+                if column.value.trim().is_empty() {
+                    return Err(ExecError::Mysql {
+                        code: 1166,
+                        message: rusql_i18n::messages::sql_incorrect_column_name(&column.value),
+                    });
+                }
+            }
+            reject_blank_view_columns(query)?;
             let sql = query.to_string();
             rusql_sql::parse(&sql).map_err(|e| ExecError::Message(e.to_string()))?;
             session.catalog.create_view(ViewMeta {
@@ -597,6 +735,7 @@ fn execute_one_stmt<E: StorageEngine>(
                     enum_set::coerce_column_assignments(session, &meta, &mut resolved)?;
                     let mut new_row = apply_assignments(&meta, row, &resolved)?;
                     apply_before_update_triggers(session, &meta, row, &mut new_row)?;
+                    clamp_unsigned_subtraction(session, &meta, &mut new_row);
                     check_update(engine, session, &meta, row, &new_row)?;
                     let row_filter = row_equality_filter(&meta, row)?;
                     let row_assigns = column_assignments_from_rows(&meta, row, &new_row);
@@ -654,6 +793,7 @@ fn execute_one_stmt<E: StorageEngine>(
                 };
                 let mut new_row = apply_assignments(&meta, row, &row_assigns)?;
                 apply_before_update_triggers(session, &meta, row, &mut new_row)?;
+                clamp_unsigned_subtraction(session, &meta, &mut new_row);
                 check_update(engine, session, &meta, row, &new_row)?;
                 let row_assigns = column_assignments_from_rows(&meta, row, &new_row);
                 if !row_assigns.is_empty() {
@@ -681,6 +821,7 @@ fn execute_one_stmt<E: StorageEngine>(
             format,
             ..
         } => {
+            reject_missing_index_hints(engine, session)?;
             if *analyze || *verbose || *query_plan {
                 return Err(ExecError::Message(
                     "EXPLAIN ANALYZE/VERBOSE/QUERY PLAN not supported".into(),
@@ -817,6 +958,7 @@ fn execute_one_stmt<E: StorageEngine>(
         | Statement::SetNamesDefault {}
         | Statement::SetTransaction { .. } => session_var::execute_set_statement(session, stmt),
         Statement::Query(query) => {
+            reject_missing_index_hints(engine, session)?;
             let select_lock = row_lock::effective_select_lock_mode(session, &query.locks);
             row_lock::accept_select_lock_clauses(&query.locks);
             if query.with.is_some() {
@@ -842,6 +984,7 @@ fn execute_one_stmt<E: StorageEngine>(
                 let rows = finish_row_set(session, rows, &columns, order_by, offset, limit, &[])?;
                 return Ok(QueryResult::Rows { columns, rows });
             }
+            reject_mixed_select_quantifiers(&session.statement_sql)?;
             if matches!(query.body.as_ref(), SetExpr::SetOperation { .. }) {
                 reject_union_order_table(order_by)?;
                 let (columns, rows) =
@@ -849,9 +992,31 @@ fn execute_one_stmt<E: StorageEngine>(
                 let rows = finish_row_set(session, rows, &columns, order_by, offset, limit, &[])?;
                 return Ok(QueryResult::Rows { columns, rows });
             }
+            if let SetExpr::Query(inner) = query.body.as_ref() {
+                let mut inner = inner.clone();
+                if inner.order_by.is_none() {
+                    inner.order_by = query.order_by.clone();
+                }
+                let pushed_order = inner.order_by.is_some() && query.order_by.is_some();
+                let result = execute_one(
+                    engine,
+                    session,
+                    &Plan::Statement(Statement::Query(inner)),
+                    privileges,
+                )?;
+                let order_by = if pushed_order { None } else { order_by };
+                let QueryResult::Rows { columns, rows } = result else {
+                    return Ok(result);
+                };
+                let rows = finish_row_set(session, rows, &columns, order_by, offset, limit, &[])?;
+                return Ok(QueryResult::Rows { columns, rows });
+            }
             if let SetExpr::Select(select) = query.body.as_ref() {
                 if let Some(from) = select.from.first() {
-                    if !from.joins.is_empty() {
+                    if select.from.len() > 1
+                        || !from.joins.is_empty()
+                        || matches!(from.relation, TableFactor::NestedJoin { .. })
+                    {
                         return execute_join_select(
                             engine, session, select, from, order_by, offset, limit,
                         );
@@ -864,6 +1029,16 @@ fn execute_one_stmt<E: StorageEngine>(
                     if let TableFactor::Table { name, .. } = &from.relation {
                         let table = resolve_object_storage_key(session, name)?;
                         ensure_table_lock_access(&table, false)?;
+                        if info_schema::is_mysql_time_zone_table(&table) {
+                            return finish_information_schema_select(
+                                session,
+                                info_schema::scan_mysql_time_zone(),
+                                select,
+                                order_by,
+                                offset,
+                                limit,
+                            );
+                        }
                         if info_schema::is_mysql_user_table(&table) {
                             info_schema::ensure_mysql_user_fields(select)?;
                             let scanned = info_schema::scan_mysql_user(privileges);
@@ -874,7 +1049,7 @@ fn execute_one_stmt<E: StorageEngine>(
                         if session.catalog.is_view(&table) {
                             let result = execute_view_query(engine, session, &table, privileges)?;
                             return finish_view_select(
-                                engine, session, result, select, order_by, offset, limit,
+                                engine, session, &table, result, select, order_by, offset, limit,
                             );
                         }
                         let bare_table = table.rsplit('.').next().unwrap_or(table.as_str());
@@ -900,7 +1075,7 @@ fn execute_one_stmt<E: StorageEngine>(
                             )?;
                             return Ok(QueryResult::Rows { columns, rows });
                         }
-                        if table == privileges::SHOW_GRANTS_VIRTUAL_TABLE {
+                        if bare_object_name(&table) == privileges::SHOW_GRANTS_VIRTUAL_TABLE {
                             let account = extract_eq_predicate(select.selection.as_ref())
                                 .filter(|(col, _)| col == "__account__")
                                 .map(|(_, v)| v)
@@ -913,10 +1088,10 @@ fn execute_one_stmt<E: StorageEngine>(
                             );
                             return show_grants_result(privileges, &user, &host);
                         }
-                        if table == privileges::MYSQL_USER_VIRTUAL_TABLE {
+                        if bare_object_name(&table) == privileges::MYSQL_USER_VIRTUAL_TABLE {
                             return Ok(mysql_user_stub_rows(privileges));
                         }
-                        if table == show_create_user::CREATE_USER_VIRTUAL_TABLE {
+                        if bare_object_name(&table) == show_create_user::CREATE_USER_VIRTUAL_TABLE {
                             let eqs = parse_where_filter(select.selection.as_ref())
                                 .ok()
                                 .flatten()
@@ -936,7 +1111,8 @@ fn execute_one_stmt<E: StorageEngine>(
                                 .unwrap_or("%");
                             return show_create_user::show_create_user(privileges, user, host);
                         }
-                        if table == show_create_event::CREATE_EVENT_VIRTUAL_TABLE {
+                        if bare_object_name(&table) == show_create_event::CREATE_EVENT_VIRTUAL_TABLE
+                        {
                             let eqs = parse_where_filter(select.selection.as_ref())
                                 .ok()
                                 .flatten()
@@ -969,26 +1145,32 @@ fn execute_one_stmt<E: StorageEngine>(
                             };
                             return info_schema::show_index_for_table(engine, session, &qualified);
                         }
-                        if table == info_schema::PROCESSLIST_VIRTUAL_TABLE {
+                        if bare_object_name(&table) == info_schema::PROCESSLIST_VIRTUAL_TABLE {
                             return info_schema::show_processlist(session);
                         }
-                        if table == show_engines::ENGINES_VIRTUAL_TABLE {
+                        if bare_object_name(&table) == show_engines::ENGINES_VIRTUAL_TABLE {
                             return Ok(show_engines::show_engines());
                         }
-                        if table == show_engine_status::ENGINE_STATUS_VIRTUAL_TABLE {
+                        if bare_object_name(&table)
+                            == show_engine_status::ENGINE_STATUS_VIRTUAL_TABLE
+                        {
                             let engine_name = extract_eq_predicate(select.selection.as_ref())
                                 .filter(|(col, _)| col == "__engine__")
                                 .map(|(_, v)| v)
                                 .unwrap_or_default();
                             return show_engine_status::show_engine_status(&engine_name);
                         }
-                        if table == show_binary_logs::BINARY_LOGS_VIRTUAL_TABLE {
+                        if bare_object_name(&table) == show_binary_logs::BINARY_LOGS_VIRTUAL_TABLE {
                             return Ok(show_binary_logs::show_binary_logs(engine));
                         }
-                        if table == show_master_status::MASTER_STATUS_VIRTUAL_TABLE {
+                        if bare_object_name(&table)
+                            == show_master_status::MASTER_STATUS_VIRTUAL_TABLE
+                        {
                             return Ok(show_master_status::show_master_status(engine));
                         }
-                        if table == show_binlog_events::BINLOG_EVENTS_VIRTUAL_TABLE {
+                        if bare_object_name(&table)
+                            == show_binlog_events::BINLOG_EVENTS_VIRTUAL_TABLE
+                        {
                             let eqs = parse_where_filter(select.selection.as_ref())
                                 .ok()
                                 .flatten()
@@ -1010,7 +1192,9 @@ fn execute_one_stmt<E: StorageEngine>(
                             let rows = apply_pagination(rows, offset, limit);
                             return Ok(QueryResult::Rows { columns, rows });
                         }
-                        if table == show_character_set::CHARACTER_SET_VIRTUAL_TABLE {
+                        if bare_object_name(&table)
+                            == show_character_set::CHARACTER_SET_VIRTUAL_TABLE
+                        {
                             let eqs = parse_where_filter(select.selection.as_ref())
                                 .ok()
                                 .flatten()
@@ -1022,10 +1206,12 @@ fn execute_one_stmt<E: StorageEngine>(
                                 .map(|(_, v)| v.as_str());
                             return Ok(show_character_set::show_character_set(like));
                         }
-                        if table == show_warnings::WARNINGS_VIRTUAL_TABLE {
+                        if bare_object_name(&table) == show_warnings::WARNINGS_VIRTUAL_TABLE {
                             return Ok(show_warnings::show_warnings());
                         }
-                        if table == show_create_database::CREATE_DATABASE_VIRTUAL_TABLE {
+                        if bare_object_name(&table)
+                            == show_create_database::CREATE_DATABASE_VIRTUAL_TABLE
+                        {
                             let eqs = parse_where_filter(select.selection.as_ref())
                                 .ok()
                                 .flatten()
@@ -1042,7 +1228,9 @@ fn execute_one_stmt<E: StorageEngine>(
                                 })?;
                             return show_create_database::show_create_database(engine, database);
                         }
-                        if table == show_create_trigger::CREATE_TRIGGER_VIRTUAL_TABLE {
+                        if bare_object_name(&table)
+                            == show_create_trigger::CREATE_TRIGGER_VIRTUAL_TABLE
+                        {
                             let eqs = parse_where_filter(select.selection.as_ref())
                                 .ok()
                                 .flatten()
@@ -1065,7 +1253,9 @@ fn execute_one_stmt<E: StorageEngine>(
                                 session, database, name,
                             );
                         }
-                        if table == show_create_procedure::CREATE_PROCEDURE_VIRTUAL_TABLE {
+                        if bare_object_name(&table)
+                            == show_create_procedure::CREATE_PROCEDURE_VIRTUAL_TABLE
+                        {
                             let eqs = parse_where_filter(select.selection.as_ref())
                                 .ok()
                                 .flatten()
@@ -1088,7 +1278,9 @@ fn execute_one_stmt<E: StorageEngine>(
                                 session, database, name,
                             );
                         }
-                        if table == show_create_function::CREATE_FUNCTION_VIRTUAL_TABLE {
+                        if bare_object_name(&table)
+                            == show_create_function::CREATE_FUNCTION_VIRTUAL_TABLE
+                        {
                             let eqs = parse_where_filter(select.selection.as_ref())
                                 .ok()
                                 .flatten()
@@ -1111,7 +1303,8 @@ fn execute_one_stmt<E: StorageEngine>(
                                 session, database, name,
                             );
                         }
-                        if table == show_table_status::TABLE_STATUS_VIRTUAL_TABLE {
+                        if bare_object_name(&table) == show_table_status::TABLE_STATUS_VIRTUAL_TABLE
+                        {
                             let eqs = parse_where_filter(select.selection.as_ref())
                                 .ok()
                                 .flatten()
@@ -1129,7 +1322,7 @@ fn execute_one_stmt<E: StorageEngine>(
                                 engine, session, database, like,
                             );
                         }
-                        if table == show_triggers::TRIGGERS_VIRTUAL_TABLE {
+                        if bare_object_name(&table) == show_triggers::TRIGGERS_VIRTUAL_TABLE {
                             let eqs = parse_where_filter(select.selection.as_ref())
                                 .ok()
                                 .flatten()
@@ -1145,7 +1338,9 @@ fn execute_one_stmt<E: StorageEngine>(
                                 .map(|(_, v)| v.as_str());
                             return show_triggers::show_triggers(engine, session, database, like);
                         }
-                        if table == show_procedure_status::PROCEDURE_STATUS_VIRTUAL_TABLE {
+                        if bare_object_name(&table)
+                            == show_procedure_status::PROCEDURE_STATUS_VIRTUAL_TABLE
+                        {
                             let eqs = parse_where_filter(select.selection.as_ref())
                                 .ok()
                                 .flatten()
@@ -1157,7 +1352,9 @@ fn execute_one_stmt<E: StorageEngine>(
                                 .map(|(_, v)| v.as_str());
                             return Ok(show_procedure_status::show_procedure_status(session, like));
                         }
-                        if table == show_function_status::FUNCTION_STATUS_VIRTUAL_TABLE {
+                        if bare_object_name(&table)
+                            == show_function_status::FUNCTION_STATUS_VIRTUAL_TABLE
+                        {
                             let eqs = parse_where_filter(select.selection.as_ref())
                                 .ok()
                                 .flatten()
@@ -1169,7 +1366,7 @@ fn execute_one_stmt<E: StorageEngine>(
                                 .map(|(_, v)| v.as_str());
                             return Ok(show_function_status::show_function_status(session, like));
                         }
-                        if table == show_events::EVENTS_VIRTUAL_TABLE {
+                        if bare_object_name(&table) == show_events::EVENTS_VIRTUAL_TABLE {
                             let eqs = parse_where_filter(select.selection.as_ref())
                                 .ok()
                                 .flatten()
@@ -1297,6 +1494,16 @@ fn execute_one_stmt<E: StorageEngine>(
                                         limit,
                                     );
                                 }
+                                "engines" => {
+                                    return finish_information_schema_select(
+                                        session,
+                                        info_schema::scan_information_schema_engines(),
+                                        select,
+                                        order_by,
+                                        offset,
+                                        limit,
+                                    );
+                                }
                                 other => {
                                     return Err(ExecError::Message(format!(
                                         "unsupported information_schema view: {other}"
@@ -1306,6 +1513,20 @@ fn execute_one_stmt<E: StorageEngine>(
                             return finish_rows_query(session, result, order_by, offset, limit);
                         }
                         let table_meta = session.catalog.get_table(&table).cloned();
+                        if table_meta.is_none()
+                            && table
+                                .to_ascii_lowercase()
+                                .starts_with("information_schema.")
+                        {
+                            let bare = table.rsplit('.').next().unwrap_or(table.as_str());
+                            return Err(ExecError::Mysql {
+                                code: 1109,
+                                message:
+                                    rusql_i18n::messages::sql_unknown_table_in_information_schema(
+                                        &bare.to_ascii_uppercase(),
+                                    ),
+                            });
+                        }
                         let table_columns: Vec<String> = table_meta
                             .as_ref()
                             .map(|m| m.columns.iter().map(|c| c.name.clone()).collect())
@@ -1313,6 +1534,16 @@ fn execute_one_stmt<E: StorageEngine>(
                         let wildcard_columns =
                             select_star_columns(table_meta.as_ref(), &table_columns);
                         let table_collations = table_column_collations(session, &table);
+                        if let (Some(meta), Some(selection)) =
+                            (table_meta.as_ref(), select.selection.as_ref())
+                        {
+                            reject_invalid_date_comparisons(selection, meta)?;
+                        }
+                        if let (Some(meta), Some(having)) =
+                            (table_meta.as_ref(), select.having.as_ref())
+                        {
+                            reject_invalid_date_comparisons(having, meta)?;
+                        }
                         if select_has_group_by(select) || select_has_aggregate(select) {
                             let rows = match parse_where_with_subqueries(select.selection.as_ref())?
                             {
@@ -1349,11 +1580,18 @@ fn execute_one_stmt<E: StorageEngine>(
                                     )?;
                                 }
                             }
-                            let (columns, rows) = if select_has_group_by(select) {
-                                execute_group_by(select, &table_columns, rows)?
+                            let (mut columns, rows) = if select_has_group_by(select) {
+                                execute_group_by_with_session(
+                                    select,
+                                    &table_columns,
+                                    rows,
+                                    Some(session),
+                                    &engine.index_metas(),
+                                )?
                             } else {
                                 execute_scalar_aggregate(select, &table_columns, rows)?
                             };
+                            apply_statement_column_names(session, select, &mut columns);
                             let rows = apply_select_distinct(select, rows)?;
                             let out_collations =
                                 collations_for_output_columns(table_meta.as_ref(), &columns);
@@ -1376,6 +1614,7 @@ fn execute_one_stmt<E: StorageEngine>(
                             if let Some(indexed_rows) = try_index_ordered_scan(
                                 engine,
                                 &table,
+                                table_meta.as_ref(),
                                 &table_columns,
                                 order_by,
                                 offset,
@@ -1422,7 +1661,15 @@ fn execute_one_stmt<E: StorageEngine>(
                                     indexed
                                 } else {
                                     let eq_prefix = eq_prefix_from_filter(&filter);
-                                    if !eq_prefix.is_empty() {
+                                    let textual_eq = table_meta.as_ref().is_some_and(|meta| {
+                                        eq_prefix.iter().any(|(col, _)| {
+                                            meta.columns.iter().any(|c| {
+                                                c.name.eq_ignore_ascii_case(col)
+                                                    && column_uses_collation(c)
+                                            })
+                                        })
+                                    });
+                                    if !eq_prefix.is_empty() && !textual_eq {
                                         let eq_refs: Vec<(&str, &str)> = eq_prefix
                                             .iter()
                                             .map(|(c, v)| (c.as_str(), v.as_str()))
@@ -1453,7 +1700,14 @@ fn execute_one_stmt<E: StorageEngine>(
                                             )?,
                                         }
                                     } else if let Some((ref col, ref val)) =
-                                        eq_predicate_from_filter(&filter)
+                                        eq_predicate_from_filter(&filter).filter(|(col, _)| {
+                                            !table_meta.as_ref().is_some_and(|meta| {
+                                                meta.columns.iter().any(|c| {
+                                                    c.name.eq_ignore_ascii_case(col)
+                                                        && column_uses_collation(c)
+                                                })
+                                            })
+                                        })
                                     {
                                         match engine.scan_eq(&table, col, val)? {
                                             Some(indexed) => indexed,
@@ -1473,7 +1727,16 @@ fn execute_one_stmt<E: StorageEngine>(
                                             )?,
                                         }
                                     } else if let Some((ref col, ref low, ref high)) =
-                                        between_predicate_from_filter(&filter)
+                                        between_predicate_from_filter(&filter).filter(
+                                            |(col, _, _)| {
+                                                !table_meta.as_ref().is_some_and(|meta| {
+                                                    meta.columns.iter().any(|c| {
+                                                        c.name.eq_ignore_ascii_case(col)
+                                                            && column_uses_collation(c)
+                                                    })
+                                                })
+                                            },
+                                        )
                                     {
                                         match engine.scan_range(&table, col, low, high)? {
                                             Some(indexed) => indexed,
@@ -1512,10 +1775,43 @@ fn execute_one_stmt<E: StorageEngine>(
                             }
                         };
                         let mut rows = materialize_table_rows(table_meta.as_ref(), session, rows)?;
+                        if let Some(having) = select.having.as_ref() {
+                            if let Some(filter) = parse_where_filter(Some(having))? {
+                                rows = filter_inline_rows(
+                                    engine,
+                                    session,
+                                    rows,
+                                    &table_columns,
+                                    &filter,
+                                    &table_collations,
+                                    Some(table.as_str()),
+                                )?;
+                            }
+                        }
                         let source_order =
                             try_resolve_order_by(order_by, &table_columns, &table_collations)?;
+                        let mut ordered_on_source = source_order.is_some();
                         if let Some(keys) = &source_order {
                             rows = apply_order_by(rows, keys);
+                        } else if let Some(order) = order_by {
+                            if order
+                                .exprs
+                                .iter()
+                                .any(|item| expr_column_name(&item.expr).is_err())
+                                && order.exprs.iter().all(|item| {
+                                    eval_expr(
+                                        rows.first().unwrap_or(&Vec::new()),
+                                        &table_columns,
+                                        &item.expr,
+                                        Some(session),
+                                    )
+                                    .is_ok()
+                                        || rows.is_empty()
+                                })
+                            {
+                                rows = sort_rows_by_order_exprs(&table_columns, rows, order)?;
+                                ordered_on_source = true;
+                            }
                         }
                         if select_lock == row_lock::SelectLockMode::ForUpdate {
                             if let Some(ref meta) = table_meta {
@@ -1543,11 +1839,7 @@ fn execute_one_stmt<E: StorageEngine>(
                             session,
                             rows,
                             &columns,
-                            if source_order.is_some() {
-                                None
-                            } else {
-                                order_by
-                            },
+                            if ordered_on_source { None } else { order_by },
                             offset,
                             limit,
                             &out_collations,
@@ -1881,7 +2173,17 @@ pub(crate) fn dedupe_rows(rows: Vec<Row>) -> Vec<Row> {
     let mut seen = HashSet::new();
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
-        let key = row.join("\x1f");
+        let key = row
+            .iter()
+            .map(|cell| {
+                if cell.parse::<f64>().is_ok() {
+                    cell.clone()
+                } else {
+                    rusql_core::Collation::Utf8Mb4_0900AiCi.weight(cell)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\x1f");
         if seen.insert(key) {
             out.push(row);
         }
@@ -1974,7 +2276,13 @@ pub(crate) fn join_side_from_factor(
     let alias = alias
         .as_ref()
         .map(|a| a.name.value.clone())
-        .unwrap_or_else(|| table_name.clone());
+        .unwrap_or_else(|| {
+            table_name
+                .rsplit('.')
+                .next()
+                .unwrap_or(table_name.as_str())
+                .to_string()
+        });
     let columns = session
         .catalog
         .get_table(&table_name)
@@ -1989,12 +2297,29 @@ pub(crate) fn join_side_from_factor(
 
 pub(crate) fn scan_table_factor<E: StorageEngine>(
     engine: &mut E,
-    session: &Session,
+    session: &mut Session,
     factor: &TableFactor,
 ) -> Result<(Vec<String>, Vec<Row>), ExecError> {
+    let (_, columns, rows) = scan_table_or_view(engine, session, factor)?;
+    Ok((columns, rows))
+}
+
+fn scan_table_or_view<E: StorageEngine>(
+    engine: &mut E,
+    session: &mut Session,
+    factor: &TableFactor,
+) -> Result<(String, Vec<String>, Vec<Row>), ExecError> {
     let side = join_side_from_factor(factor, session)?;
+    if session.catalog.is_view(&side.table_name) {
+        let privileges = PrivilegeStore::new();
+        let result = execute_view_query(engine, session, &side.table_name, &privileges)?;
+        let QueryResult::Rows { columns, rows } = result else {
+            return Ok((side.alias, Vec::new(), Vec::new()));
+        };
+        return Ok((side.alias, columns, rows));
+    }
     let rows = engine.scan(&side.table_name)?;
-    Ok((side.columns, rows))
+    Ok((side.alias, side.columns, rows))
 }
 
 pub(crate) struct JoinKey {
@@ -2037,11 +2362,87 @@ pub(crate) fn parse_join_on_eq(expr: &Expr) -> Result<JoinKey, ExecError> {
 }
 
 fn side_matches(side: &JoinSide, qualifier: &str) -> bool {
-    side.alias.eq_ignore_ascii_case(qualifier) || side.table_name.eq_ignore_ascii_case(qualifier)
+    let bare = |name: &str| name.rsplit('.').next().unwrap_or(name).to_string();
+    side.alias.eq_ignore_ascii_case(qualifier)
+        || side.table_name.eq_ignore_ascii_case(qualifier)
+        || bare(&side.alias).eq_ignore_ascii_case(qualifier)
+        || bare(&side.table_name).eq_ignore_ascii_case(qualifier)
+}
+
+fn locate_join_column(
+    left: &JoinSide,
+    right: &JoinSide,
+    qualifier: &str,
+    column: &str,
+) -> Result<(bool, usize), ExecError> {
+    if !qualifier.is_empty() {
+        if side_matches(left, qualifier) {
+            let idx = left
+                .columns
+                .iter()
+                .position(|c| c.eq_ignore_ascii_case(column))
+                .ok_or_else(|| ExecError::Message(format!("unknown column '{column}'")))?;
+            return Ok((true, idx));
+        }
+        if side_matches(right, qualifier) {
+            let idx = right
+                .columns
+                .iter()
+                .position(|c| c.eq_ignore_ascii_case(column))
+                .ok_or_else(|| ExecError::Message(format!("unknown column '{column}'")))?;
+            return Ok((false, idx));
+        }
+        return Err(ExecError::Message(
+            "JOIN ON qualifiers do not match FROM tables".into(),
+        ));
+    }
+    let on_left = left
+        .columns
+        .iter()
+        .position(|c| c.eq_ignore_ascii_case(column));
+    let on_right = right
+        .columns
+        .iter()
+        .position(|c| c.eq_ignore_ascii_case(column));
+    match (on_left, on_right) {
+        (Some(idx), None) => Ok((true, idx)),
+        (None, Some(idx)) => Ok((false, idx)),
+        (Some(_), Some(_)) => Err(ExecError::Mysql {
+            code: 1052,
+            message: rusql_i18n::messages::sql_ambiguous_column(column),
+        }),
+        (None, None) => Err(ExecError::Message(format!("unknown column '{column}'"))),
+    }
+}
+
+pub(crate) fn join_key_indices(
+    left: &JoinSide,
+    right: &JoinSide,
+    key: &JoinKey,
+) -> Result<(usize, usize), ExecError> {
+    let (left_on_left, left_idx) =
+        locate_join_column(left, right, &key.left_qualifier, &key.left_col)?;
+    let (right_on_left, right_idx) =
+        locate_join_column(left, right, &key.right_qualifier, &key.right_col)?;
+    match (left_on_left, right_on_left) {
+        (true, false) => Ok((left_idx, right_idx)),
+        (false, true) => Ok((right_idx, left_idx)),
+        _ => Err(ExecError::Message(
+            "JOIN ON qualifiers do not match FROM tables".into(),
+        )),
+    }
 }
 
 fn null_row(width: usize) -> Row {
     vec![String::new(); width]
+}
+
+/// MySQL join equality is unknown when either side is NULL.
+fn join_values_match(left: Option<&String>, right: Option<&String>) -> bool {
+    match (left, right) {
+        (Some(left), Some(right)) if !left.is_empty() && !right.is_empty() => left == right,
+        _ => false,
+    }
 }
 
 pub(crate) fn nested_loop_join(
@@ -2052,35 +2453,12 @@ pub(crate) fn nested_loop_join(
     right_rows: Vec<Row>,
     key: &JoinKey,
 ) -> Result<(Vec<String>, Vec<Row>), ExecError> {
-    let (left_col, right_col) = if side_matches(left, &key.left_qualifier)
-        && side_matches(right, &key.right_qualifier)
-    {
-        (&key.left_col, &key.right_col)
-    } else if side_matches(left, &key.right_qualifier) && side_matches(right, &key.left_qualifier) {
-        (&key.right_col, &key.left_col)
-    } else {
-        return Err(ExecError::Message(
-            "JOIN ON qualifiers do not match FROM tables".into(),
-        ));
-    };
-
-    let left_idx = left
-        .columns
-        .iter()
-        .position(|c| c.eq_ignore_ascii_case(left_col))
-        .ok_or_else(|| ExecError::Message(format!("unknown column '{left_col}'")))?;
-    let right_idx = right
-        .columns
-        .iter()
-        .position(|c| c.eq_ignore_ascii_case(right_col))
-        .ok_or_else(|| ExecError::Message(format!("unknown column '{right_col}'")))?;
+    let (left_idx, right_idx) = join_key_indices(left, right, key)?;
 
     let mut combined_columns = left.columns.clone();
     combined_columns.extend(right.columns.clone());
 
-    let rows_match = |lr: &Row, rr: &Row| {
-        lr.get(left_idx).map(|v| v.as_str()) == rr.get(right_idx).map(|v| v.as_str())
-    };
+    let rows_match = |lr: &Row, rr: &Row| join_values_match(lr.get(left_idx), rr.get(right_idx));
 
     let mut out = Vec::new();
     match kind {
@@ -2308,53 +2686,1376 @@ fn execute_join_select<E: StorageEngine>(
     {
         return Ok(result);
     }
-    if from.joins.len() != 1 {
-        return Err(ExecError::Message("only single JOIN supported".into()));
-    }
-    let join = &from.joins[0];
-    let (kind, on_expr) = match &join.join_operator {
-        JoinOperator::Inner(JoinConstraint::On(expr)) => (JoinKind::Inner, expr),
-        JoinOperator::LeftOuter(JoinConstraint::On(expr)) => (JoinKind::Left, expr),
-        JoinOperator::RightOuter(JoinConstraint::On(expr)) => (JoinKind::Right, expr),
-        JoinOperator::FullOuter(JoinConstraint::On(expr)) => (JoinKind::Full, expr),
-        _ => {
-            return Err(ExecError::Message(
-                "only INNER/LEFT/RIGHT JOIN ... ON supported".into(),
-            ))
-        }
-    };
-
-    let left = join_side_from_factor(&from.relation, session)?;
-    let right = join_side_from_factor(&join.relation, session)?;
-    let key = parse_join_on_eq(on_expr)?;
-
-    let left_rows = engine.scan(&left.table_name)?;
-    let right_rows = engine.scan(&right.table_name)?;
-    let use_hash = kind == JoinKind::Inner
-        && rusql_planner::choose_join_method(left_rows.len() as u64, right_rows.len() as u64)
-            == rusql_planner::JoinMethod::Hash;
-    let (table_columns, mut rows) = if use_hash {
-        join_hash::hash_inner_join(&left, left_rows, &right, right_rows, &key)?
+    let (table_columns, mut rows) = if select.from.len() > 1
+        && select
+            .from
+            .iter()
+            .any(|from| !from.joins.is_empty() || from_has_nested_join(from))
+    {
+        cartesian_nested_from(engine, session, select)?
+    } else if from_is_cartesian(select) {
+        cartesian_from(engine, session, select)?
     } else {
-        nested_loop_join(kind, &left, left_rows, &right, right_rows, &key)?
+        join_tables(engine, session, select)?
     };
 
     if let Some(filter) = parse_where_with_subqueries(select.selection.as_ref())? {
         rows = filter_inline_rows(engine, session, rows, &table_columns, &filter, &[], None)?;
     }
 
-    let wildcard_columns = select_star_columns(None, &table_columns);
-    let (columns, rows) = eval_or_project_select(
-        engine,
-        session,
-        select,
-        table_columns,
-        &wildcard_columns,
-        rows,
-    )?;
+    if select_has_group_by(select) || select_has_aggregate(select) {
+        let (mut columns, rows) = if select_has_group_by(select) {
+            execute_group_by_with_session(
+                select,
+                &table_columns,
+                rows,
+                Some(session),
+                &engine.index_metas(),
+            )?
+        } else {
+            execute_scalar_aggregate(select, &table_columns, rows)?
+        };
+        apply_statement_column_names(session, select, &mut columns);
+        let rows = apply_select_distinct(select, rows)?;
+        let order_by = if order_by.is_some_and(|order| {
+            order.exprs.iter().any(|item| {
+                expr_column_name(&item.expr)
+                    .ok()
+                    .is_some_and(|col| column_ref::resolve_column_index(&columns, &col).is_err())
+            })
+        }) {
+            None
+        } else {
+            order_by
+        };
+        let rows = finish_row_set(session, rows, &columns, order_by, offset, limit, &[])?;
+        return Ok(QueryResult::Rows { columns, rows });
+    }
+
+    let (rows, order_by) = order_join_source_rows(rows, &table_columns, order_by)?;
+    let wildcard_columns = join_star_names(select, &table_columns);
+    let (columns, rows) = if select_is_star_only(select) {
+        project_join_star(select, &table_columns, &wildcard_columns, rows)?
+    } else {
+        eval_or_project_select(
+            engine,
+            session,
+            select,
+            table_columns,
+            &wildcard_columns,
+            rows,
+        )?
+    };
     let rows = apply_select_distinct(select, rows)?;
     let rows = finish_row_set(session, rows, &columns, order_by, offset, limit, &[])?;
     Ok(QueryResult::Rows { columns, rows })
+}
+
+/// Sort joined source rows when ORDER BY names a source column that projection drops.
+fn order_join_source_rows<'a>(
+    rows: Vec<Row>,
+    table_columns: &[String],
+    order_by: Option<&'a OrderBy>,
+) -> Result<(Vec<Row>, Option<&'a OrderBy>), ExecError> {
+    let Some(order) = order_by else {
+        return Ok((rows, None));
+    };
+    if order.exprs.is_empty() {
+        return Ok((rows, order_by));
+    }
+    let mut keys = Vec::new();
+    for ob in &order.exprs {
+        let Ok(col) = expr_column_name(&ob.expr) else {
+            return Ok((rows, order_by));
+        };
+        let Ok(idx) = column_ref::resolve_column_index(table_columns, &col) else {
+            return Ok((rows, order_by));
+        };
+        keys.push(SortKey {
+            col_idx: idx,
+            ascending: ob.asc.unwrap_or(true),
+            collation: DEFAULT_COLLATION,
+        });
+    }
+    Ok((apply_order_by(rows, &keys), None))
+}
+
+/// MySQL rejects `USE INDEX`, `IGNORE INDEX`, and `FORCE INDEX` names that the table does not have.
+fn reject_missing_index_hints<E: StorageEngine>(
+    engine: &E,
+    session: &Session,
+) -> Result<(), ExecError> {
+    let sql = session.statement_sql.as_str();
+    let lower = sql.to_ascii_lowercase();
+    if !lower.contains(" index") {
+        return Ok(());
+    }
+    let bytes = sql.as_bytes();
+    let mut i = 0usize;
+    while i < sql.len() {
+        let rest = &lower[i..];
+        let hint = ["ignore index", "use index", "force index"]
+            .into_iter()
+            .find(|word| rest.starts_with(word));
+        let Some(word) = hint else {
+            i += 1;
+            continue;
+        };
+        let table = table_name_before_hint(sql, i);
+        let mut at = i + word.len();
+        while bytes.get(at).is_some_and(|b| b.is_ascii_whitespace()) {
+            at += 1;
+        }
+        if bytes.get(at) != Some(&b'(') {
+            i += word.len();
+            continue;
+        }
+        let Some(close) = sql[at..].find(')') else {
+            break;
+        };
+        let list = &sql[at + 1..at + close];
+        if let Some(table) = table {
+            for raw in list.split(',') {
+                let key = raw.trim().trim_matches('`');
+                if key.is_empty() {
+                    continue;
+                }
+                if !table_has_key(engine, session, &table, key) {
+                    return Err(ExecError::Mysql {
+                        code: 1176,
+                        message: rusql_i18n::messages::sql_key_does_not_exist(key, &table),
+                    });
+                }
+            }
+        }
+        i = at + close + 1;
+    }
+    Ok(())
+}
+
+fn table_name_before_hint(sql: &str, hint_at: usize) -> Option<String> {
+    let before = sql[..hint_at].trim_end();
+    let token = before
+        .rsplit(|ch: char| ch.is_whitespace() || ch == ',' || ch == '(')
+        .find(|part| !part.is_empty())?;
+    let bare = token.rsplit('.').next().unwrap_or(token).trim_matches('`');
+    if bare.is_empty() {
+        None
+    } else {
+        Some(bare.to_string())
+    }
+}
+
+fn table_has_key<E: StorageEngine>(engine: &E, session: &Session, table: &str, key: &str) -> bool {
+    let storage = if table.contains('.') {
+        table.to_string()
+    } else {
+        format!("{}.{}", session.database, table)
+    };
+    let Some(meta) = session.catalog.get_table(&storage) else {
+        return true;
+    };
+    if key.eq_ignore_ascii_case("PRIMARY") && meta.columns.iter().any(|column| column.primary_key) {
+        return true;
+    }
+    engine.index_metas().iter().any(|index| {
+        index.name.eq_ignore_ascii_case(key)
+            && (index.table.eq_ignore_ascii_case(&storage)
+                || index
+                    .table
+                    .rsplit('.')
+                    .next()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(table)))
+    })
+}
+
+fn select_is_star_only(select: &sqlparser::ast::Select) -> bool {
+    !select.projection.is_empty()
+        && select.projection.iter().all(|item| {
+            matches!(
+                item,
+                SelectItem::Wildcard(_) | SelectItem::QualifiedWildcard(_, _)
+            )
+        })
+}
+
+fn join_star_names(select: &sqlparser::ast::Select, table_columns: &[String]) -> Vec<String> {
+    join_star_plan(select, table_columns)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect()
+}
+
+/// `SELECT *` names and source indexes. USING columns appear once.
+fn join_star_plan(
+    select: &sqlparser::ast::Select,
+    table_columns: &[String],
+) -> Vec<(String, usize)> {
+    let mut using = using_columns(select);
+    if using.is_empty() {
+        using = table_columns
+            .iter()
+            .filter(|name| !name.contains('.'))
+            .cloned()
+            .collect();
+    }
+    let using_aliases = using_join_aliases(select);
+    let physical: Vec<(usize, &String)> = table_columns
+        .iter()
+        .enumerate()
+        .filter(|(_, name)| name.contains('.'))
+        .collect();
+    if using.is_empty() {
+        return physical
+            .into_iter()
+            .map(|(index, name)| (column_ref::bare_column(name).to_string(), index))
+            .collect();
+    }
+    let outer_using = select.from.iter().any(|from| {
+        from.joins.iter().any(|join| {
+            matches!(
+                join.join_operator,
+                JoinOperator::Inner(JoinConstraint::Using(_) | JoinConstraint::Natural)
+                    | JoinOperator::LeftOuter(JoinConstraint::Using(_) | JoinConstraint::Natural)
+                    | JoinOperator::RightOuter(JoinConstraint::Using(_) | JoinConstraint::Natural)
+                    | JoinOperator::FullOuter(JoinConstraint::Using(_) | JoinConstraint::Natural)
+            )
+        })
+    });
+    if !outer_using {
+        // USING inside a parenthesized join coalesces that join only. The outer
+        // SELECT * keeps FROM order, including a later comma or ON join.
+        return star_columns_in_from_order(select, table_columns);
+    }
+    let right_first = select.from.first().is_some_and(|from| {
+        from.joins.iter().any(|join| {
+            matches!(
+                join.join_operator,
+                JoinOperator::RightOuter(JoinConstraint::Using(_))
+            )
+        })
+    });
+    let mut plan = Vec::new();
+    for column in &using {
+        if let Ok(index) = column_ref::resolve_column_index(table_columns, column) {
+            plan.push((column.clone(), index));
+        }
+    }
+    let left_alias = physical
+        .first()
+        .and_then(|(_, name)| name.split_once('.').map(|(qual, _)| qual.to_string()));
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    for (index, name) in physical {
+        let bare = column_ref::bare_column(name);
+        let qual = name.split_once('.').map(|(qual, _)| qual).unwrap_or("");
+        if using.iter().any(|column| column.eq_ignore_ascii_case(bare))
+            && (using_aliases.is_empty()
+                || using_aliases
+                    .iter()
+                    .any(|alias| alias.eq_ignore_ascii_case(qual)))
+        {
+            continue;
+        }
+        let qual = name.split_once('.').map(|(qual, _)| qual).unwrap_or("");
+        if left_alias
+            .as_deref()
+            .is_some_and(|alias| alias.eq_ignore_ascii_case(qual))
+        {
+            left.push((bare.to_string(), index));
+        } else {
+            right.push((bare.to_string(), index));
+        }
+    }
+    if right_first {
+        plan.extend(right);
+        plan.extend(left);
+    } else {
+        plan.extend(left);
+        plan.extend(right);
+    }
+    plan
+}
+
+fn using_columns(select: &sqlparser::ast::Select) -> Vec<String> {
+    let mut columns = Vec::new();
+    for from in &select.from {
+        collect_using_columns(from, &mut columns);
+    }
+    columns
+}
+
+fn collect_using_columns(from: &sqlparser::ast::TableWithJoins, columns: &mut Vec<String>) {
+    collect_factor_using(&from.relation, columns);
+    for join in &from.joins {
+        collect_factor_using(&join.relation, columns);
+        let ids = match &join.join_operator {
+            JoinOperator::Inner(JoinConstraint::Using(ids))
+            | JoinOperator::LeftOuter(JoinConstraint::Using(ids))
+            | JoinOperator::RightOuter(JoinConstraint::Using(ids))
+            | JoinOperator::FullOuter(JoinConstraint::Using(ids)) => ids,
+            _ => continue,
+        };
+        for id in ids {
+            if !columns
+                .iter()
+                .any(|column: &String| column.eq_ignore_ascii_case(&id.value))
+            {
+                columns.push(id.value.clone());
+            }
+        }
+    }
+}
+
+fn star_columns_in_from_order(
+    select: &sqlparser::ast::Select,
+    table_columns: &[String],
+) -> Vec<(String, usize)> {
+    let mut plan = Vec::new();
+    let mut used = vec![false; table_columns.len()];
+    for from in &select.from {
+        append_factor_star(&from.relation, table_columns, &mut used, &mut plan);
+        for join in &from.joins {
+            append_factor_star(&join.relation, table_columns, &mut used, &mut plan);
+        }
+    }
+    plan
+}
+
+fn append_factor_star(
+    factor: &TableFactor,
+    table_columns: &[String],
+    used: &mut [bool],
+    plan: &mut Vec<(String, usize)>,
+) {
+    match factor {
+        TableFactor::NestedJoin {
+            table_with_joins, ..
+        } => {
+            let mut nested = sqlparser::ast::Select {
+                select_token: sqlparser::ast::helpers::attached_token::AttachedToken::empty(),
+                distinct: None,
+                top: None,
+                top_before_distinct: false,
+                projection: vec![],
+                into: None,
+                from: vec![*table_with_joins.clone()],
+                lateral_views: vec![],
+                prewhere: None,
+                selection: None,
+                group_by: sqlparser::ast::GroupByExpr::Expressions(vec![], vec![]),
+                cluster_by: vec![],
+                distribute_by: vec![],
+                sort_by: vec![],
+                having: None,
+                named_window: vec![],
+                qualify: None,
+                window_before_qualify: false,
+                value_table_mode: None,
+                connect_by: None,
+            };
+            let _ = &mut nested;
+            for (name, index) in join_star_plan(&nested, table_columns) {
+                if !used.get(index).copied().unwrap_or(true) {
+                    used[index] = true;
+                    plan.push((name, index));
+                }
+            }
+        }
+        TableFactor::Table { name, alias, .. } => {
+            let alias = alias
+                .as_ref()
+                .map(|item| item.name.value.clone())
+                .unwrap_or_else(|| object_name_to_string(name));
+            let bare = alias.rsplit('.').next().unwrap_or(alias.as_str());
+            for (index, column) in table_columns.iter().enumerate() {
+                if used[index] || !column.contains('.') {
+                    continue;
+                }
+                let qual = column.split_once('.').map(|(qual, _)| qual).unwrap_or("");
+                if qual.eq_ignore_ascii_case(bare) {
+                    used[index] = true;
+                    plan.push((column_ref::bare_column(column).to_string(), index));
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn using_join_aliases(select: &sqlparser::ast::Select) -> Vec<String> {
+    let mut aliases = Vec::new();
+    for from in &select.from {
+        collect_using_aliases(from, &mut aliases);
+    }
+    aliases
+}
+
+fn collect_using_aliases(from: &sqlparser::ast::TableWithJoins, aliases: &mut Vec<String>) {
+    let join_uses = from.joins.iter().any(|join| {
+        matches!(
+            join.join_operator,
+            JoinOperator::Inner(JoinConstraint::Using(_) | JoinConstraint::Natural)
+                | JoinOperator::LeftOuter(JoinConstraint::Using(_) | JoinConstraint::Natural)
+                | JoinOperator::RightOuter(JoinConstraint::Using(_) | JoinConstraint::Natural)
+                | JoinOperator::FullOuter(JoinConstraint::Using(_) | JoinConstraint::Natural)
+        )
+    });
+    if join_uses {
+        collect_factor_alias(&from.relation, aliases);
+        for join in &from.joins {
+            collect_factor_alias(&join.relation, aliases);
+        }
+    } else {
+        collect_using_aliases_in_factor(&from.relation, aliases);
+        for join in &from.joins {
+            collect_using_aliases_in_factor(&join.relation, aliases);
+        }
+    }
+}
+
+fn collect_using_aliases_in_factor(factor: &TableFactor, aliases: &mut Vec<String>) {
+    if let TableFactor::NestedJoin {
+        table_with_joins, ..
+    } = factor
+    {
+        collect_using_aliases(table_with_joins, aliases);
+    }
+}
+
+fn collect_factor_alias(factor: &TableFactor, aliases: &mut Vec<String>) {
+    match factor {
+        TableFactor::Table { name, alias, .. } => {
+            let alias = alias
+                .as_ref()
+                .map(|item| item.name.value.clone())
+                .unwrap_or_else(|| object_name_to_string(name));
+            let bare = alias
+                .rsplit('.')
+                .next()
+                .unwrap_or(alias.as_str())
+                .to_string();
+            if !aliases.iter().any(|item| item.eq_ignore_ascii_case(&bare)) {
+                aliases.push(bare);
+            }
+        }
+        TableFactor::NestedJoin {
+            table_with_joins, ..
+        } => {
+            collect_factor_alias(&table_with_joins.relation, aliases);
+            for join in &table_with_joins.joins {
+                collect_factor_alias(&join.relation, aliases);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn collect_factor_using(factor: &TableFactor, columns: &mut Vec<String>) {
+    if let TableFactor::NestedJoin {
+        table_with_joins, ..
+    } = factor
+    {
+        collect_using_columns(table_with_joins, columns);
+    }
+}
+
+fn project_join_star(
+    select: &sqlparser::ast::Select,
+    table_columns: &[String],
+    star_names: &[String],
+    rows: Vec<Row>,
+) -> Result<(Vec<String>, Vec<Row>), ExecError> {
+    let mut names = Vec::new();
+    let mut indices = Vec::new();
+    for item in &select.projection {
+        match item {
+            SelectItem::Wildcard(_) => {
+                let plan = join_star_plan(select, table_columns);
+                for (name, index) in plan {
+                    names.push(name);
+                    indices.push(index);
+                }
+                let _ = star_names;
+            }
+            SelectItem::QualifiedWildcard(prefix, _) => {
+                let prefix = object_name_to_string(prefix);
+                let bare = prefix.rsplit('.').next().unwrap_or(prefix.as_str());
+                for name in table_columns {
+                    if let Some((qual, _)) = name.split_once('.') {
+                        if qual.eq_ignore_ascii_case(bare)
+                            || qual
+                                .rsplit('.')
+                                .next()
+                                .is_some_and(|part| part.eq_ignore_ascii_case(bare))
+                        {
+                            names.push(column_ref::bare_column(name).to_string());
+                            indices.push(column_ref::resolve_column_index(table_columns, name)?);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let rows = rows
+        .into_iter()
+        .map(|row| {
+            indices
+                .iter()
+                .map(|index| row.get(*index).cloned().unwrap_or_default())
+                .collect()
+        })
+        .collect();
+    Ok((names, rows))
+}
+
+fn eval_join_factor<E: StorageEngine>(
+    engine: &mut E,
+    session: &mut Session,
+    factor: &TableFactor,
+) -> Result<(Vec<String>, Vec<Row>), ExecError> {
+    match factor {
+        TableFactor::NestedJoin {
+            table_with_joins, ..
+        } => eval_table_with_joins(engine, session, table_with_joins),
+        TableFactor::Table { .. } => {
+            let (alias, columns, rows) = scan_table_or_view(engine, session, factor)?;
+            Ok((column_ref::qualify_columns(&alias, &columns), rows))
+        }
+        _ => Err(ExecError::Message("JOIN requires base tables".into())),
+    }
+}
+
+fn eval_table_with_joins<E: StorageEngine>(
+    engine: &mut E,
+    session: &mut Session,
+    from: &sqlparser::ast::TableWithJoins,
+) -> Result<(Vec<String>, Vec<Row>), ExecError> {
+    reject_ambiguous_using_before_join(session, from)?;
+    let (mut columns, mut rows) = eval_join_factor(engine, session, &from.relation)?;
+    let mut coalesced = Vec::new();
+    for join in &from.joins {
+        let (right_columns, right_rows) = eval_join_factor(engine, session, &join.relation)?;
+        if let JoinOperator::Inner(JoinConstraint::Using(ids))
+        | JoinOperator::LeftOuter(JoinConstraint::Using(ids))
+        | JoinOperator::RightOuter(JoinConstraint::Using(ids))
+        | JoinOperator::FullOuter(JoinConstraint::Using(ids)) = &join.join_operator
+        {
+            for id in ids {
+                reject_ambiguous_join_column(&columns, &id.value)?;
+            }
+        }
+        let (kind, keys, on_filter) = join_keys(&join.join_operator, &right_columns, &columns)?;
+        if kind == JoinKind::Inner
+            && keys.len() == 1
+            && on_filter.is_none()
+            && from.joins.len() == 1
+            && matches!(from.relation, TableFactor::Table { .. })
+            && matches!(join.relation, TableFactor::Table { .. })
+        {
+            let left = join_side_from_factor(&from.relation, session)?;
+            let right = join_side_from_factor(&join.relation, session)?;
+            let key = JoinKey {
+                left_qualifier: String::new(),
+                left_col: keys[0].0.clone(),
+                right_qualifier: String::new(),
+                right_col: keys[0].1.clone(),
+            };
+            if let Ok((_, mut joined_rows)) =
+                join_hash::hash_inner_join(&left, rows.clone(), &right, right_rows.clone(), &key)
+            {
+                columns.extend(right_columns);
+                append_named_using_columns(&[], &mut columns, &mut joined_rows, false)?;
+                return Ok((columns, joined_rows));
+            }
+        }
+        if let Some(filter) = on_filter.as_ref() {
+            reject_join_on_outside_scope(filter, &columns, &right_columns)?;
+        }
+        let joined = join_relations(
+            &columns,
+            &rows,
+            &right_columns,
+            &right_rows,
+            kind,
+            &keys,
+            on_filter.as_ref(),
+        )?;
+        columns = joined.0;
+        rows = joined.1;
+        let coalesce_keys = matches!(
+            join.join_operator,
+            JoinOperator::Inner(JoinConstraint::Using(_) | JoinConstraint::Natural)
+                | JoinOperator::LeftOuter(JoinConstraint::Using(_) | JoinConstraint::Natural)
+                | JoinOperator::RightOuter(JoinConstraint::Using(_) | JoinConstraint::Natural)
+                | JoinOperator::FullOuter(JoinConstraint::Using(_) | JoinConstraint::Natural)
+        );
+        if coalesce_keys {
+            let right_join = matches!(join.join_operator, JoinOperator::RightOuter(_));
+            let mut step = Vec::new();
+            for (left_name, _) in &keys {
+                if !left_name.contains('.')
+                    && !coalesced
+                        .iter()
+                        .any(|name: &String| name.eq_ignore_ascii_case(left_name))
+                {
+                    coalesced.push(left_name.clone());
+                    step.push(left_name.clone());
+                }
+            }
+            append_named_using_columns(&step, &mut columns, &mut rows, right_join)?;
+        }
+    }
+    let right_join = from
+        .joins
+        .iter()
+        .any(|join| matches!(join.join_operator, JoinOperator::RightOuter(_)));
+    append_named_using_columns(&coalesced, &mut columns, &mut rows, right_join)?;
+    Ok((columns, rows))
+}
+
+fn join_tables<E: StorageEngine>(
+    engine: &mut E,
+    session: &mut Session,
+    select: &sqlparser::ast::Select,
+) -> Result<(Vec<String>, Vec<Row>), ExecError> {
+    if select.from.len() != 1 {
+        return Err(ExecError::Message("only single JOIN supported".into()));
+    }
+    let from = &select.from[0];
+    if from.joins.is_empty() && !matches!(from.relation, TableFactor::NestedJoin { .. }) {
+        return Err(ExecError::Message("JOIN required".into()));
+    }
+    eval_table_with_joins(engine, session, from)
+}
+
+fn join_relations(
+    left_columns: &[String],
+    left_rows: &[Row],
+    right_columns: &[String],
+    right_rows: &[Row],
+    kind: JoinKind,
+    keys: &[(String, String)],
+    on_filter: Option<&Expr>,
+) -> Result<(Vec<String>, Vec<Row>), ExecError> {
+    let mut next = Vec::new();
+    let mut right_matched = vec![false; right_rows.len()];
+    let mut combined_columns = left_columns.to_vec();
+    combined_columns.extend(right_columns.iter().cloned());
+    for left_row in left_rows {
+        let mut matched = false;
+        for (right_index, right_row) in right_rows.iter().enumerate() {
+            if !join_row_matches(left_row, right_row, left_columns, right_columns, keys)? {
+                continue;
+            }
+            let mut row = left_row.clone();
+            row.extend(right_row.iter().cloned());
+            if let Some(filter) = on_filter {
+                if !join_on_keeps(&row, &combined_columns, filter)? {
+                    continue;
+                }
+            }
+            next.push(row);
+            matched = true;
+            right_matched[right_index] = true;
+        }
+        if !matched && matches!(kind, JoinKind::Left | JoinKind::Full) {
+            let mut row = left_row.clone();
+            row.extend(null_row(right_columns.len()));
+            next.push(row);
+        }
+    }
+    if matches!(kind, JoinKind::Right | JoinKind::Full) {
+        for (right_index, right_row) in right_rows.iter().enumerate() {
+            if !right_matched[right_index] {
+                let mut row = null_row(left_columns.len());
+                row.extend(right_row.iter().cloned());
+                next.push(row);
+            }
+        }
+    }
+    Ok((combined_columns, next))
+}
+
+/// A JOIN ... ON clause can name only the tables in that join.
+fn reject_join_on_outside_scope(
+    filter: &Expr,
+    left_columns: &[String],
+    right_columns: &[String],
+) -> Result<(), ExecError> {
+    let mut names = Vec::new();
+    collect_join_on_names(filter, &mut names);
+    for name in names {
+        let Some((qualifier, _)) = name.split_once('.') else {
+            continue;
+        };
+        let known = left_columns
+            .iter()
+            .chain(right_columns.iter())
+            .any(|column| {
+                column
+                    .split_once('.')
+                    .is_some_and(|(alias, _)| alias.eq_ignore_ascii_case(qualifier))
+            });
+        if !known {
+            return Err(ExecError::Mysql {
+                code: 1054,
+                message: rusql_i18n::messages::sql_unknown_column_on_clause(&name),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn collect_join_on_names(expr: &Expr, names: &mut Vec<String>) {
+    match expr {
+        Expr::CompoundIdentifier(parts) if parts.len() >= 2 => {
+            names.push(format!(
+                "{}.{}",
+                parts[parts.len() - 2].value,
+                parts[parts.len() - 1].value
+            ));
+        }
+        Expr::BinaryOp { left, right, .. } => {
+            collect_join_on_names(left, names);
+            collect_join_on_names(right, names);
+        }
+        Expr::Nested(inner) | Expr::UnaryOp { expr: inner, .. } | Expr::IsNull(inner) => {
+            collect_join_on_names(inner, names);
+        }
+        _ => {}
+    }
+}
+
+fn join_on_keeps(row: &Row, columns: &[String], filter: &Expr) -> Result<bool, ExecError> {
+    let value = eval_expr(row, columns, filter, None)?;
+    Ok(matches!(value.to_ascii_lowercase().as_str(), "1" | "true")
+        || value.parse::<f64>().is_ok_and(|n| n != 0.0))
+}
+
+type JoinKeyPlan = (JoinKind, Vec<(String, String)>, Option<Expr>);
+
+fn join_keys(
+    operator: &JoinOperator,
+    right_columns: &[String],
+    left_columns: &[String],
+) -> Result<JoinKeyPlan, ExecError> {
+    let (kind, constraint) = match operator {
+        JoinOperator::Inner(constraint) => (JoinKind::Inner, constraint),
+        JoinOperator::LeftOuter(constraint) => (JoinKind::Left, constraint),
+        JoinOperator::RightOuter(constraint) => (JoinKind::Right, constraint),
+        JoinOperator::FullOuter(constraint) => (JoinKind::Full, constraint),
+        JoinOperator::CrossJoin => (JoinKind::Inner, &JoinConstraint::None),
+        _ => {
+            return Err(ExecError::Message(
+                "only INNER/LEFT/RIGHT JOIN ... ON supported".into(),
+            ))
+        }
+    };
+    if matches!(constraint, JoinConstraint::None) {
+        return Ok((
+            kind,
+            Vec::new(),
+            Some(Expr::Value(sqlparser::ast::Value::Boolean(true))),
+        ));
+    }
+    let keys = match constraint {
+        JoinConstraint::On(expr) => {
+            let Ok(key) = parse_join_on_eq(expr) else {
+                return Ok((kind, Vec::new(), Some(expr.clone())));
+            };
+            let left_name = if key.left_qualifier.is_empty() {
+                key.left_col.clone()
+            } else {
+                format!("{}.{}", key.left_qualifier, key.left_col)
+            };
+            let right_name = if key.right_qualifier.is_empty() {
+                key.right_col.clone()
+            } else {
+                format!("{}.{}", key.right_qualifier, key.right_col)
+            };
+            // Orient the equality so the first name is on the accumulated left side.
+            if column_ref::resolve_column_index(left_columns, &left_name).is_ok()
+                && right_columns.iter().any(|column| {
+                    column.eq_ignore_ascii_case(&key.right_col)
+                        || column_ref::bare_column(column).eq_ignore_ascii_case(&key.right_col)
+                })
+            {
+                vec![(left_name, key.right_col.clone())]
+            } else {
+                vec![(right_name, key.left_col.clone())]
+            }
+        }
+        JoinConstraint::Using(ids) => ids
+            .iter()
+            .map(|id| {
+                reject_ambiguous_join_column(left_columns, &id.value)?;
+                let on_left = left_columns
+                    .iter()
+                    .any(|column| column_ref::bare_column(column).eq_ignore_ascii_case(&id.value));
+                let on_right = right_columns
+                    .iter()
+                    .any(|column| column_ref::bare_column(column).eq_ignore_ascii_case(&id.value));
+                if !on_left || !on_right {
+                    return Err(ExecError::Message(format!("unknown column '{}'", id.value)));
+                }
+                Ok((id.value.clone(), id.value.clone()))
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+        JoinConstraint::None => Vec::new(),
+        JoinConstraint::Natural => {
+            let mut keys = Vec::new();
+            for column in left_columns {
+                let bare = column_ref::bare_column(column);
+                if right_columns
+                    .iter()
+                    .any(|right| column_ref::bare_column(right).eq_ignore_ascii_case(bare))
+                    && !keys
+                        .iter()
+                        .any(|(name, _): &(String, String)| name.eq_ignore_ascii_case(bare))
+                {
+                    keys.push((bare.to_string(), bare.to_string()));
+                }
+            }
+            for (name, _) in &keys {
+                reject_ambiguous_join_column(left_columns, name)?;
+            }
+            keys
+        }
+    };
+    Ok((kind, keys, None))
+}
+
+/// MySQL reports an ambiguous USING column before a missing column in an earlier ON clause.
+fn reject_ambiguous_using_before_join(
+    session: &Session,
+    from: &sqlparser::ast::TableWithJoins,
+) -> Result<(), ExecError> {
+    let Ok(mut left) = join_side_from_factor(&from.relation, session) else {
+        return Ok(());
+    };
+    let mut columns = column_ref::qualify_columns(&left.alias, &left.columns);
+    for join in &from.joins {
+        if let JoinOperator::Inner(JoinConstraint::Using(ids))
+        | JoinOperator::LeftOuter(JoinConstraint::Using(ids))
+        | JoinOperator::RightOuter(JoinConstraint::Using(ids))
+        | JoinOperator::FullOuter(JoinConstraint::Using(ids)) = &join.join_operator
+        {
+            for id in ids {
+                reject_ambiguous_join_column(&columns, &id.value)?;
+            }
+        }
+        let Ok(right) = join_side_from_factor(&join.relation, session) else {
+            return Ok(());
+        };
+        columns.extend(column_ref::qualify_columns(&right.alias, &right.columns));
+        left = right;
+    }
+    let _ = left;
+    Ok(())
+}
+
+/// USING and NATURAL JOIN need one visible column of that name on the left.
+fn reject_ambiguous_join_column(columns: &[String], name: &str) -> Result<(), ExecError> {
+    if columns
+        .iter()
+        .any(|column| !column.contains('.') && column.eq_ignore_ascii_case(name))
+    {
+        return Ok(());
+    }
+    let hits = columns
+        .iter()
+        .filter(|column| column_ref::bare_column(column).eq_ignore_ascii_case(name))
+        .count();
+    if hits > 1 {
+        return Err(ExecError::Mysql {
+            code: 1052,
+            message: rusql_i18n::messages::sql_ambiguous_column(name),
+        });
+    }
+    Ok(())
+}
+
+fn join_row_matches(
+    left_row: &Row,
+    right_row: &Row,
+    left_columns: &[String],
+    right_columns: &[String],
+    keys: &[(String, String)],
+) -> Result<bool, ExecError> {
+    if keys.is_empty() {
+        return Ok(true);
+    }
+    for (left_name, right_name) in keys {
+        let left_idx = resolve_join_column(left_columns, left_name)?;
+        let right_idx = resolve_join_column(right_columns, right_name)?;
+        if !join_values_match(left_row.get(left_idx), right_row.get(right_idx)) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn resolve_join_column(columns: &[String], name: &str) -> Result<usize, ExecError> {
+    if let Some(index) = columns
+        .iter()
+        .position(|column| column.eq_ignore_ascii_case(name))
+    {
+        return Ok(index);
+    }
+    let bare = column_ref::bare_column(name);
+    let hits: Vec<usize> = columns
+        .iter()
+        .enumerate()
+        .filter(|(_, column)| column_ref::bare_column(column).eq_ignore_ascii_case(bare))
+        .map(|(index, _)| index)
+        .collect();
+    match hits.as_slice() {
+        [index] => Ok(*index),
+        // Prefer the coalesced USING column when both sides still store the source columns.
+        _ => columns
+            .iter()
+            .position(|column| !column.contains('.') && column.eq_ignore_ascii_case(bare))
+            .or_else(|| hits.first().copied())
+            .ok_or_else(|| ExecError::Message(format!("unknown column '{name}'"))),
+    }
+}
+
+fn append_named_using_columns(
+    using: &[String],
+    columns: &mut Vec<String>,
+    rows: &mut [Row],
+    right_join: bool,
+) -> Result<(), ExecError> {
+    if using.is_empty() {
+        return Ok(());
+    }
+    for name in using {
+        let mut hits = Vec::new();
+        for (index, column) in columns.iter().enumerate() {
+            if column.contains('.') && column_ref::bare_column(column).eq_ignore_ascii_case(name) {
+                hits.push(index);
+            }
+        }
+        let existing = columns
+            .iter()
+            .position(|column| !column.contains('.') && column.eq_ignore_ascii_case(name));
+        if hits.len() < 2 {
+            if existing.is_some() {
+                continue;
+            }
+            return Err(ExecError::Message(format!("unknown column '{name}'")));
+        }
+        let left_idx = existing.unwrap_or(hits[0]);
+        let right_idx = hits[hits.len() - 1];
+        for row in rows.iter_mut() {
+            let left = row.get(left_idx).cloned().unwrap_or_default();
+            let right = row.get(right_idx).cloned().unwrap_or_default();
+            let value = if right_join {
+                if right.is_empty() {
+                    left
+                } else {
+                    right
+                }
+            } else if left.is_empty() {
+                right
+            } else {
+                left
+            };
+            if let Some(index) = existing {
+                row[index] = value;
+            } else {
+                row.push(value);
+            }
+        }
+        if existing.is_none() {
+            columns.push(name.clone());
+        }
+    }
+    Ok(())
+}
+
+fn join_is_cartesian(join: &sqlparser::ast::Join) -> bool {
+    matches!(
+        join.join_operator,
+        JoinOperator::CrossJoin | JoinOperator::Inner(JoinConstraint::None)
+    )
+}
+
+fn from_is_cartesian(select: &sqlparser::ast::Select) -> bool {
+    if select.from.len() > 1 {
+        return select
+            .from
+            .iter()
+            .all(|from| from.joins.iter().all(join_is_cartesian));
+    }
+    select
+        .from
+        .first()
+        .is_some_and(|from| !from.joins.is_empty() && from.joins.iter().all(join_is_cartesian))
+}
+
+fn from_has_nested_join(from: &sqlparser::ast::TableWithJoins) -> bool {
+    factor_has_nested_join(&from.relation)
+        || from
+            .joins
+            .iter()
+            .any(|join| factor_has_nested_join(&join.relation))
+}
+
+fn factor_has_nested_join(factor: &TableFactor) -> bool {
+    match factor {
+        TableFactor::NestedJoin {
+            table_with_joins, ..
+        } => {
+            let _ = table_with_joins;
+            true
+        }
+        _ => false,
+    }
+}
+
+fn cartesian_nested_from<E: StorageEngine>(
+    engine: &mut E,
+    session: &mut Session,
+    select: &sqlparser::ast::Select,
+) -> Result<(Vec<String>, Vec<Row>), ExecError> {
+    let mut columns = Vec::new();
+    let mut rows = Vec::new();
+    for (index, from) in select.from.iter().enumerate() {
+        let (next_columns, next_rows) = eval_table_with_joins(engine, session, from)?;
+        if index == 0 {
+            columns = next_columns;
+            rows = next_rows;
+            continue;
+        }
+        let mut combined = Vec::new();
+        for left in &rows {
+            for right in &next_rows {
+                let mut row = left.clone();
+                row.extend(right.iter().cloned());
+                combined.push(row);
+            }
+        }
+        columns.extend(next_columns);
+        rows = combined;
+    }
+    Ok((columns, rows))
+}
+
+fn cartesian_from<E: StorageEngine>(
+    engine: &mut E,
+    session: &mut Session,
+    select: &sqlparser::ast::Select,
+) -> Result<(Vec<String>, Vec<Row>), ExecError> {
+    if select.from.iter().any(from_has_nested_join) {
+        return cartesian_nested_from(engine, session, select);
+    }
+    let mut factors = Vec::new();
+    for from in &select.from {
+        factors.push(&from.relation);
+        for join in &from.joins {
+            factors.push(&join.relation);
+        }
+    }
+    let mut sides = Vec::new();
+    let mut scans = Vec::new();
+    for factor in factors {
+        let side = join_side_from_factor(factor, session)?;
+        let (_, columns, scanned) = scan_table_or_view(engine, session, factor)?;
+        let mut side = side;
+        side.columns = columns;
+        sides.push(side);
+        scans.push(scanned);
+    }
+    let filter = parse_where_with_subqueries(select.selection.as_ref())?;
+    let mut known = Vec::new();
+    for side in &sides {
+        known.extend(side.columns.iter().cloned());
+    }
+    if let Some(selection) = select.selection.as_ref() {
+        reject_unknown_join_columns(selection, &known)?;
+    }
+    let mut columns = sides[0].columns.clone();
+    let mut rows = scans[0].clone();
+    let mut left_sides = vec![sides[0].clone()];
+    for index in 1..sides.len() {
+        let right = &sides[index];
+        let right_rows = &scans[index];
+        if let Some(key) = where_equijoin_key(select.selection.as_ref(), &left_sides, right) {
+            // The accumulated left side may already contain earlier tables, so
+            // resolve the equality against the combined column list.
+            let (left_idx, right_idx) = comma_join_indices(&columns, &left_sides, right, &key)?;
+            let mut next = Vec::new();
+            for left_row in &rows {
+                for right_row in right_rows {
+                    if join_values_match(left_row.get(left_idx), right_row.get(right_idx)) {
+                        let mut row = left_row.clone();
+                        row.extend(right_row.iter().cloned());
+                        next.push(row);
+                    }
+                }
+            }
+            rows = next;
+        } else {
+            let mut next = Vec::new();
+            let mut next_columns = columns.clone();
+            next_columns.extend(right.columns.clone());
+            let mut filter_columns = Vec::new();
+            for side in left_sides.iter().chain(std::iter::once(right)) {
+                filter_columns.extend(column_ref::qualify_columns(&side.alias, &side.columns));
+            }
+            for left_row in &rows {
+                for right_row in right_rows {
+                    let mut row = left_row.clone();
+                    row.extend(right_row.iter().cloned());
+                    if index + 1 == sides.len() {
+                        if let Some(filter) = filter.as_ref() {
+                            let kept = filter_inline_rows(
+                                engine,
+                                session,
+                                vec![row],
+                                &filter_columns,
+                                filter,
+                                &[],
+                                None,
+                            )?;
+                            next.extend(kept);
+                        } else {
+                            next.push(row);
+                        }
+                    } else {
+                        next.push(row);
+                    }
+                }
+            }
+            rows = next;
+        }
+        columns.extend(right.columns.clone());
+        left_sides.push(right.clone());
+    }
+    let mut qualified = Vec::new();
+    for side in &sides {
+        qualified.extend(column_ref::qualify_columns(&side.alias, &side.columns));
+    }
+    if let Some(filter) = filter.as_ref() {
+        rows = filter_inline_rows(engine, session, rows, &qualified, filter, &[], None)?;
+    }
+    Ok((qualified, rows))
+}
+
+fn reject_unknown_join_columns(expr: &Expr, columns: &[String]) -> Result<(), ExecError> {
+    match expr {
+        Expr::Identifier(id) => {
+            if !columns.iter().any(|c| c.eq_ignore_ascii_case(&id.value)) {
+                return Err(ExecError::Message(format!("unknown column '{}'", id.value)));
+            }
+        }
+        Expr::CompoundIdentifier(parts) => {
+            if let Some(name) = parts.last() {
+                if !columns.iter().any(|c| c.eq_ignore_ascii_case(&name.value)) {
+                    return Err(ExecError::Message(format!(
+                        "unknown column '{}'",
+                        name.value
+                    )));
+                }
+            }
+        }
+        Expr::BinaryOp { left, right, .. } => {
+            reject_unknown_join_columns(left, columns)?;
+            reject_unknown_join_columns(right, columns)?;
+        }
+        Expr::UnaryOp { expr, .. }
+        | Expr::Nested(expr)
+        | Expr::IsNull(expr)
+        | Expr::IsNotNull(expr) => {
+            reject_unknown_join_columns(expr, columns)?;
+        }
+        Expr::Between {
+            expr, low, high, ..
+        } => {
+            reject_unknown_join_columns(expr, columns)?;
+            reject_unknown_join_columns(low, columns)?;
+            reject_unknown_join_columns(high, columns)?;
+        }
+        Expr::Like { expr, pattern, .. } => {
+            reject_unknown_join_columns(expr, columns)?;
+            reject_unknown_join_columns(pattern, columns)?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn where_equijoin_key(
+    selection: Option<&Expr>,
+    left_sides: &[JoinSide],
+    right: &JoinSide,
+) -> Option<JoinKey> {
+    let mut pairs = Vec::new();
+    collect_column_equalities(selection?, &mut pairs);
+    for (left_expr, right_expr) in required_or_equalities(selection?) {
+        pairs.push((left_expr, right_expr));
+    }
+    for (left_expr, right_expr) in pairs {
+        let Some((left_qual, left_col)) = column_ref(&left_expr) else {
+            continue;
+        };
+        let Some((right_qual, right_col)) = column_ref(&right_expr) else {
+            continue;
+        };
+        if column_on_sides(&left_qual, &left_col, left_sides)
+            && column_on_side(&right_qual, &right_col, right)
+        {
+            return Some(JoinKey {
+                left_qualifier: left_qual.unwrap_or_default(),
+                left_col,
+                right_qualifier: right_qual.unwrap_or_default(),
+                right_col,
+            });
+        }
+        if column_on_sides(&right_qual, &right_col, left_sides)
+            && column_on_side(&left_qual, &left_col, right)
+        {
+            return Some(JoinKey {
+                left_qualifier: right_qual.unwrap_or_default(),
+                left_col: right_col,
+                right_qualifier: left_qual.unwrap_or_default(),
+                right_col: left_col,
+            });
+        }
+    }
+    None
+}
+
+/// Equalities that every OR branch requires, so a comma join can still use them.
+fn required_or_equalities(expr: &Expr) -> Vec<(Expr, Expr)> {
+    match expr {
+        Expr::Nested(inner) => required_or_equalities(inner),
+        Expr::BinaryOp {
+            left,
+            op: BinaryOperator::And,
+            right,
+        } => {
+            let mut out = required_or_equalities(left);
+            out.extend(required_or_equalities(right));
+            out
+        }
+        Expr::BinaryOp {
+            left,
+            op: BinaryOperator::Or,
+            right,
+        } => {
+            let left_eq = equality_keys(left);
+            let right_eq = equality_keys(right);
+            left_eq
+                .into_iter()
+                .filter(|pair| right_eq.iter().any(|other| equality_same(pair, other)))
+                .collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn equality_keys(expr: &Expr) -> Vec<(Expr, Expr)> {
+    let mut out = Vec::new();
+    collect_column_equalities(expr, &mut out);
+    out.extend(required_or_equalities(expr));
+    out
+}
+
+fn equality_same(left: &(Expr, Expr), right: &(Expr, Expr)) -> bool {
+    let key = |pair: &(Expr, Expr)| {
+        let mut parts = [pair.0.to_string(), pair.1.to_string()];
+        parts.sort();
+        parts
+    };
+    key(left) == key(right)
+}
+
+fn collect_column_equalities(expr: &Expr, out: &mut Vec<(Expr, Expr)>) {
+    match expr {
+        Expr::BinaryOp {
+            left,
+            op: BinaryOperator::And,
+            right,
+        } => {
+            collect_column_equalities(left, out);
+            collect_column_equalities(right, out);
+        }
+        Expr::BinaryOp {
+            op: BinaryOperator::Or,
+            ..
+        } => {}
+        Expr::Nested(inner) => collect_column_equalities(inner, out),
+        Expr::BinaryOp {
+            left,
+            op: BinaryOperator::Eq,
+            right,
+        } if column_ref(left).is_some() && column_ref(right).is_some() => {
+            out.push((*left.clone(), *right.clone()));
+        }
+        _ => {}
+    }
+}
+
+fn column_ref(expr: &Expr) -> Option<(Option<String>, String)> {
+    match expr {
+        Expr::Identifier(id) => Some((None, id.value.clone())),
+        Expr::CompoundIdentifier(parts) if parts.len() >= 2 => Some((
+            Some(parts[parts.len() - 2].value.clone()),
+            parts.last()?.value.clone(),
+        )),
+        Expr::Nested(inner) => column_ref(inner),
+        _ => None,
+    }
+}
+
+fn column_on_side(qualifier: &Option<String>, column: &str, side: &JoinSide) -> bool {
+    let owns = side.columns.iter().any(|c| c.eq_ignore_ascii_case(column));
+    if !owns {
+        return false;
+    }
+    match qualifier {
+        Some(qual) => side_matches(side, qual),
+        None => true,
+    }
+}
+
+fn column_on_sides(qualifier: &Option<String>, column: &str, sides: &[JoinSide]) -> bool {
+    sides
+        .iter()
+        .any(|side| column_on_side(qualifier, column, side))
+}
+
+fn comma_join_indices(
+    left_columns: &[String],
+    left_sides: &[JoinSide],
+    right: &JoinSide,
+    key: &JoinKey,
+) -> Result<(usize, usize), ExecError> {
+    let left_idx = if key.left_qualifier.is_empty() {
+        left_columns
+            .iter()
+            .position(|c| c.eq_ignore_ascii_case(&key.left_col))
+    } else if left_sides
+        .iter()
+        .any(|side| side_matches(side, &key.left_qualifier))
+    {
+        left_columns
+            .iter()
+            .position(|c| c.eq_ignore_ascii_case(&key.left_col))
+    } else {
+        None
+    }
+    .ok_or_else(|| ExecError::Message(format!("unknown column '{}'", key.left_col)))?;
+    let right_idx = right
+        .columns
+        .iter()
+        .position(|c| c.eq_ignore_ascii_case(&key.right_col))
+        .ok_or_else(|| ExecError::Message(format!("unknown column '{}'", key.right_col)))?;
+    Ok((left_idx, right_idx))
 }
 
 pub(crate) fn table_meta_from_create(
@@ -2398,9 +4099,16 @@ pub(crate) fn table_meta_from_create(
         }
     }
 
+    reject_zero_date_defaults(&columns)?;
+
     let auto_increment_next = if columns.iter().any(|c| c.auto_increment) {
-        Some(create.auto_increment_offset.map(|n| n as u64).unwrap_or(1))
+        Some(
+            rusql_sql::take_table_auto_increment()
+                .or_else(|| create.auto_increment_offset.map(|n| n as u64))
+                .unwrap_or(1),
+        )
     } else {
+        let _ = rusql_sql::take_table_auto_increment();
         None
     };
 
@@ -2658,17 +4366,20 @@ fn execute_alter_table<E: StorageEngine>(
                 column_position,
                 ..
             } => {
-                if column_position.is_some() {
-                    return Err(ExecError::Message(
-                        "ALTER TABLE column position (FIRST/AFTER) not supported".into(),
-                    ));
-                }
                 let col = column_def_from_ast(column_def)?;
                 if *if_not_exists && catalog_has_column(session, &table, &col.name) {
                     continue;
                 }
                 match engine.add_column(&table, col.clone()) {
-                    Ok(()) => catalog_push_column(session, &table, col)?,
+                    Ok(()) => {
+                        catalog_push_column(session, &table, col.clone())?;
+                        if let Some(position) =
+                            alter_column_position(session, &table, column_position.as_ref())?
+                        {
+                            engine.move_column(&table, &col.name, position)?;
+                            catalog_move_column(session, &table, &col.name, position)?;
+                        }
+                    }
                     Err(StorageError::Message(msg))
                         if *if_not_exists && msg.contains("duplicate column") => {}
                     Err(e) => return Err(e.into()),
@@ -2782,8 +4493,66 @@ fn catalog_push_column(
         session.catalog.get_table(table).cloned().ok_or_else(|| {
             ExecError::Storage(rusql_storage::StorageError::table_not_found(table))
         })?;
+    if column.auto_increment {
+        let rows = session
+            .catalog
+            .get_table(table)
+            .map(|meta| meta.columns.len())
+            .unwrap_or(0);
+        let _ = rows;
+        meta.auto_increment_next = Some(1);
+    }
     meta.columns.push(column);
     session.catalog.create_table(meta);
+    Ok(())
+}
+
+fn alter_column_position(
+    session: &Session,
+    table: &str,
+    position: Option<&sqlparser::ast::MySQLColumnPosition>,
+) -> Result<Option<usize>, ExecError> {
+    let Some(position) = position else {
+        return Ok(None);
+    };
+    match position {
+        sqlparser::ast::MySQLColumnPosition::First => Ok(Some(0)),
+        sqlparser::ast::MySQLColumnPosition::After(ident) => {
+            let meta = session.catalog.get_table(table).ok_or_else(|| {
+                ExecError::Storage(rusql_storage::StorageError::table_not_found(table))
+            })?;
+            let idx = meta
+                .columns
+                .iter()
+                .position(|c| c.name.eq_ignore_ascii_case(&ident.value))
+                .ok_or_else(|| ExecError::Message(format!("unknown column '{}'", ident.value)))?;
+            // The new column is currently last, so AFTER idx is idx+1 before the move,
+            // and idx+1 is still correct after removing the last column when idx is not last.
+            Ok(Some(idx + 1))
+        }
+    }
+}
+
+fn catalog_move_column(
+    session: &mut Session,
+    table: &str,
+    column: &str,
+    position: usize,
+) -> Result<(), ExecError> {
+    let mut meta =
+        session.catalog.get_table(table).cloned().ok_or_else(|| {
+            ExecError::Storage(rusql_storage::StorageError::table_not_found(table))
+        })?;
+    let from = meta
+        .columns
+        .iter()
+        .position(|c| c.name.eq_ignore_ascii_case(column))
+        .ok_or_else(|| ExecError::Message(format!("unknown column '{column}'")))?;
+    if from != position && position < meta.columns.len() {
+        let col = meta.columns.remove(from);
+        meta.columns.insert(position, col);
+        session.catalog.create_table(meta);
+    }
     Ok(())
 }
 
@@ -3209,9 +4978,16 @@ fn execute_insert<E: StorageEngine>(
     let mut affected = 0u64;
     let mut next_ai = meta.auto_increment_next;
     let mut first_generated: Option<u64> = None;
-    for values in value_rows {
-        let (mut row, bumped, generated) =
-            expand_insert_row(session, &meta, &insert.columns, values, next_ai)?;
+    for (row_idx, values) in value_rows.into_iter().enumerate() {
+        let (mut row, bumped, generated) = expand_insert_row(
+            session,
+            &meta,
+            &insert.columns,
+            values,
+            next_ai,
+            (row_idx as u32) + 1,
+            insert.ignore,
+        )?;
         if insert.replace_into {
             delete_replace_unique_conflicts(engine, &table, &meta, &row)?;
         }
@@ -3232,6 +5008,7 @@ fn execute_insert<E: StorageEngine>(
                 enum_set::coerce_column_assignments(session, &meta, &mut new_assigns)?;
                 let mut updated_row = apply_assignments(&meta, &existing, &new_assigns)?;
                 apply_before_update_triggers(session, &meta, &existing, &mut updated_row)?;
+                clamp_unsigned_subtraction(session, &meta, &mut updated_row);
                 check_update(engine, session, &meta, &existing, &updated_row)?;
                 let filter = DeleteFilter {
                     column: pk_names[0].clone(),
@@ -3262,7 +5039,7 @@ fn execute_insert<E: StorageEngine>(
                 };
                 engine.delete_rows(&table, Some(filter))?;
                 apply_before_insert_triggers(session, &table, &meta, &mut row)?;
-                check_insert(engine, session, &meta, &row, None)?;
+                check_insert(engine, session, &meta, &row, None, insert.ignore)?;
                 let inserted = row.clone();
                 engine.insert(&table, row)?;
                 apply_after_insert_triggers(engine, session, &meta, &inserted, Some(privileges))?;
@@ -3275,7 +5052,7 @@ fn execute_insert<E: StorageEngine>(
             }
         } else {
             apply_before_insert_triggers(session, &table, &meta, &mut row)?;
-            check_insert(engine, session, &meta, &row, None)?;
+            check_insert(engine, session, &meta, &row, None, insert.ignore)?;
             let inserted = row.clone();
             engine.insert(&table, row)?;
             apply_after_insert_triggers(engine, session, &meta, &inserted, Some(privileges))?;
@@ -3418,19 +5195,51 @@ fn find_pk_conflict<E: StorageEngine>(
     }
     let first_name = &meta.columns[pk_indices[0]].name;
     let first_val = row.get(pk_indices[0]).cloned().unwrap_or_default();
-    let candidates = match engine.scan_eq(table, first_name, &first_val)? {
-        Some(rows) => rows,
-        None => engine.scan(table)?,
+    let textual = pk_indices
+        .iter()
+        .any(|&idx| column_uses_collation(&meta.columns[idx]));
+    let candidates = if textual {
+        engine.scan(table)?
+    } else {
+        match engine.scan_eq(table, first_name, &first_val)? {
+            Some(rows) => rows,
+            None => engine.scan(table)?,
+        }
     };
     for existing in candidates {
         if pk_indices
             .iter()
-            .all(|&idx| existing.get(idx) == row.get(idx))
+            .all(|&idx| pk_cells_equal(meta, idx, existing.get(idx), row.get(idx)))
         {
             return Ok(Some(existing));
         }
     }
     Ok(None)
+}
+
+pub(crate) fn column_uses_collation(col: &rusql_core::ColumnDef) -> bool {
+    let kind = col.data_type.to_ascii_uppercase();
+    if kind.starts_with("BINARY") || kind.starts_with("VARBINARY") || kind.contains("BLOB") {
+        return false;
+    }
+    kind.contains("CHAR")
+        || kind.contains("TEXT")
+        || kind.starts_with("ENUM")
+        || kind.starts_with("SET")
+}
+
+pub(crate) fn pk_cells_equal(
+    meta: &TableMeta,
+    idx: usize,
+    left: Option<&String>,
+    right: Option<&String>,
+) -> bool {
+    match (left, right) {
+        (Some(a), Some(b)) if column_uses_collation(&meta.columns[idx]) => {
+            meta.columns[idx].effective_collation().eq(a, b)
+        }
+        (a, b) => a == b,
+    }
 }
 
 fn duplicate_pk_error(meta: &TableMeta, row: &Row, pk_names: &[String]) -> ExecError {
@@ -3645,6 +5454,8 @@ fn expand_insert_row(
     columns: &[sqlparser::ast::Ident],
     values: Vec<String>,
     next_ai: Option<u64>,
+    row_no: u32,
+    ignore: bool,
 ) -> Result<(Row, Option<u64>, Option<u64>), ExecError> {
     let target_indices: Vec<usize> = if columns.is_empty() {
         meta.stored_column_indices()
@@ -3661,7 +5472,8 @@ fn expand_insert_row(
             })
             .collect::<Result<Vec<_>, _>>()?
     };
-    let values = if columns.is_empty() && values.is_empty() {
+    let omitted_values = columns.is_empty() && values.is_empty();
+    let values = if omitted_values {
         vec![String::new(); target_indices.len()]
     } else {
         values
@@ -3724,19 +5536,226 @@ fn expand_insert_row(
         if col.auto_increment || col.is_virtual_generated() || col.nullable {
             continue;
         }
-        if row[i].is_empty() {
+        if row[i].is_empty() && (ignore || omitted_values || !provided[i]) {
+            if let Some(value) = implicit_not_null_default(col) {
+                row[i] = value;
+            }
+        }
+        if row[i].is_empty() && !col.data_type.to_ascii_uppercase().starts_with("ENUM") {
             return Err(ExecError::Mysql {
                 code: 1048,
                 message: rusql_i18n::messages::sql_column_cannot_be_null(&col.name),
             });
         }
     }
-    reject_zero_dates(meta, &row)?;
+    if !ignore {
+        reject_zero_dates(meta, &row, row_no)?;
+    }
+    clamp_unsigned_subtraction(session, meta, &mut row);
+    if ignore {
+        clamp_integer_row(meta, &mut row);
+    }
+    reject_integer_range(meta, &row, row_no)?;
     Ok((row, bumped, generated_id))
 }
 
+/// MySQL implicit default for a NOT NULL column that was omitted or ignored.
+fn implicit_not_null_default(col: &rusql_core::ColumnDef) -> Option<String> {
+    let kind = col.data_type.to_ascii_uppercase();
+    if kind.contains("INT")
+        || kind.starts_with("YEAR")
+        || kind.starts_with("DECIMAL")
+        || kind.starts_with("FLOAT")
+        || kind.starts_with("DOUBLE")
+    {
+        return Some("0".into());
+    }
+    if kind.starts_with("ENUM") {
+        let first = col.data_type.split('\'').nth(1).unwrap_or("").to_string();
+        if first.is_empty() {
+            return Some(rusql_core::DISPLAY_EMPTY.into());
+        }
+        return Some(first);
+    }
+    if kind.starts_with("CHAR") || kind.starts_with("VARCHAR") || kind.contains("TEXT") {
+        return Some(rusql_core::DISPLAY_EMPTY.into());
+    }
+    None
+}
+
+/// `NO_UNSIGNED_SUBTRACTION` stores a negative unsigned assignment as 0.
+fn clamp_unsigned_subtraction(session: &Session, meta: &TableMeta, row: &mut [String]) {
+    let mode = crate::session_var::session_sql_mode(session);
+    if !mode
+        .split(',')
+        .any(|part| part.trim().eq_ignore_ascii_case("NO_UNSIGNED_SUBTRACTION"))
+    {
+        return;
+    }
+    for (i, col) in meta.columns.iter().enumerate() {
+        let Some(value) = row.get(i) else {
+            continue;
+        };
+        let kind = col.data_type.to_ascii_uppercase();
+        if !kind.contains("UNSIGNED") || !kind.contains("INT") {
+            continue;
+        }
+        if value.parse::<i128>().is_ok_and(|n| n < 0) {
+            row[i] = "0".into();
+        }
+    }
+}
+
+fn clamp_integer_row(meta: &TableMeta, row: &mut [String]) {
+    for (i, col) in meta.columns.iter().enumerate() {
+        let Some(value) = row.get(i).cloned() else {
+            continue;
+        };
+        if value.is_empty() || value == rusql_core::DISPLAY_EMPTY {
+            continue;
+        }
+        let kind = col.data_type.to_ascii_uppercase();
+        if !kind.contains("INT") || !integer_out_of_range(&kind, &value) {
+            continue;
+        }
+        if let Some(clamped) = clamp_integer_value(&kind, &value) {
+            row[i] = clamped;
+        }
+    }
+}
+
+fn clamp_integer_value(kind: &str, value: &str) -> Option<String> {
+    let bits = if kind.contains("BIGINT") {
+        64
+    } else if kind.contains("MEDIUMINT") {
+        24
+    } else if kind.contains("SMALLINT") {
+        16
+    } else if kind.contains("TINYINT") {
+        8
+    } else if kind.contains("INT") {
+        32
+    } else {
+        return None;
+    };
+    if kind.contains("UNSIGNED") {
+        let max = (1u128 << bits) - 1;
+        if let Ok(n) = value.parse::<u128>() {
+            return Some(n.min(max).to_string());
+        }
+        if let Ok(n) = value.parse::<i128>() {
+            return Some(n.max(0).min(max as i128).to_string());
+        }
+        return None;
+    }
+    let min = -(1i128 << (bits - 1));
+    let max = (1i128 << (bits - 1)) - 1;
+    let n = if let Ok(n) = value.parse::<i128>() {
+        n
+    } else if let Ok(n) = value.parse::<u128>() {
+        if n > i128::MAX as u128 {
+            max + 1
+        } else {
+            n as i128
+        }
+    } else {
+        return None;
+    };
+    Some(n.clamp(min, max).to_string())
+}
+
+pub(crate) fn reject_zero_date_defaults(
+    columns: &[rusql_core::ColumnDef],
+) -> Result<(), ExecError> {
+    for col in columns {
+        let kind = col.data_type.to_ascii_uppercase();
+        if !(kind.starts_with("DATE")
+            || kind.starts_with("DATETIME")
+            || kind.starts_with("TIMESTAMP"))
+        {
+            continue;
+        }
+        let Some(default) = &col.default else {
+            continue;
+        };
+        let raw = default.expression_sql.trim().trim_matches('\'');
+        if zero_date_value(raw) {
+            return Err(ExecError::Mysql {
+                code: 1067,
+                message: rusql_i18n::messages::sql_invalid_default_value(&col.name),
+            });
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn reject_integer_range(
+    meta: &TableMeta,
+    row: &[String],
+    row_no: u32,
+) -> Result<(), ExecError> {
+    for (i, col) in meta.columns.iter().enumerate() {
+        let Some(value) = row.get(i) else {
+            continue;
+        };
+        if value.is_empty() || value == rusql_core::DISPLAY_EMPTY {
+            continue;
+        }
+        let kind = col.data_type.to_ascii_uppercase();
+        if !kind.contains("INT") {
+            continue;
+        }
+        if integer_out_of_range(&kind, value) {
+            return Err(ExecError::Mysql {
+                code: 1264,
+                message: rusql_i18n::messages::sql_out_of_range_value(&col.name, row_no),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn integer_out_of_range(kind: &str, value: &str) -> bool {
+    let bits = if kind.contains("BIGINT") {
+        64
+    } else if kind.contains("MEDIUMINT") {
+        24
+    } else if kind.contains("SMALLINT") {
+        16
+    } else if kind.contains("TINYINT") {
+        8
+    } else if kind.contains("INT") {
+        32
+    } else {
+        return false;
+    };
+    if kind.contains("UNSIGNED") {
+        let max = (1u128 << bits) - 1;
+        if let Ok(n) = value.parse::<u128>() {
+            return n > max;
+        }
+        if let Ok(n) = value.parse::<i128>() {
+            return n < 0;
+        }
+        return false;
+    }
+    let min = -(1i128 << (bits - 1));
+    let max = (1i128 << (bits - 1)) - 1;
+    match value.parse::<i128>() {
+        Ok(n) => n < min || n > max,
+        Err(_) => value
+            .parse::<u128>()
+            .map(|n| n > max as u128)
+            .unwrap_or(false),
+    }
+}
+
 /// MySQL 8.0 default `sql_mode` rejects a DATE or DATETIME with a zero month or day.
-fn reject_zero_dates(meta: &TableMeta, row: &[String]) -> Result<(), ExecError> {
+pub(crate) fn reject_zero_dates(
+    meta: &TableMeta,
+    row: &[String],
+    row_no: u32,
+) -> Result<(), ExecError> {
     for (i, col) in meta.columns.iter().enumerate() {
         let Some(value) = row.get(i) else {
             continue;
@@ -3754,14 +5773,169 @@ fn reject_zero_dates(meta: &TableMeta, row: &[String]) -> Result<(), ExecError> 
         if zero_date_value(value) {
             return Err(ExecError::Mysql {
                 code: 1292,
-                message: rusql_i18n::messages::sql_incorrect_date_value(value, &col.name),
+                message: rusql_i18n::messages::sql_incorrect_date_value(value, &col.name, row_no),
             });
         }
     }
     Ok(())
 }
 
+fn date_column_type(data_type: &str) -> bool {
+    let kind = data_type.to_ascii_uppercase();
+    kind.starts_with("DATE") || kind.starts_with("DATETIME") || kind.starts_with("TIMESTAMP")
+}
+
+fn date_compare_literal_ok(value: &str) -> bool {
+    let value = value.trim();
+    if value.is_empty() {
+        return false;
+    }
+    if value.bytes().all(|b| b.is_ascii_digit()) {
+        return true;
+    }
+    let (date, time) = match value.split_once([' ', 'T']) {
+        Some((date, time)) => (date, Some(time)),
+        None => (value, None),
+    };
+    let mut parts = date.split('-');
+    let (Some(year), Some(month), Some(day), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    if year.len() != 4 || month.len() != 2 || day.len() != 2 {
+        return false;
+    }
+    let (Ok(year), Ok(month), Ok(day)) = (
+        year.parse::<u32>(),
+        month.parse::<u32>(),
+        day.parse::<u32>(),
+    ) else {
+        return false;
+    };
+    if year == 0 && month == 0 && day == 0 {
+        return time.map_or(true, |time| time.starts_with("00:00:00"));
+    }
+    if !(1..=12).contains(&month) {
+        return false;
+    }
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let dim = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    if day == 0 || day > dim {
+        return false;
+    }
+    time.map_or(true, |time| {
+        let mut parts = time.split(':');
+        matches!(
+            (parts.next(), parts.next(), parts.next(), parts.next()),
+            (Some(h), Some(m), Some(s), None)
+                if h.len() == 2 && m.len() == 2 && s.len() >= 2
+        )
+    })
+}
+
+fn expr_column_name_for_date(expr: &sqlparser::ast::Expr) -> Option<String> {
+    match expr {
+        sqlparser::ast::Expr::Identifier(id) => Some(id.value.clone()),
+        sqlparser::ast::Expr::CompoundIdentifier(ids) => ids.last().map(|id| id.value.clone()),
+        sqlparser::ast::Expr::Nested(inner) => expr_column_name_for_date(inner),
+        _ => None,
+    }
+}
+
+fn expr_string_literal(expr: &sqlparser::ast::Expr) -> Option<String> {
+    match expr {
+        sqlparser::ast::Expr::Value(sqlparser::ast::Value::SingleQuotedString(value))
+        | sqlparser::ast::Expr::Value(sqlparser::ast::Value::DoubleQuotedString(value)) => {
+            Some(value.clone())
+        }
+        sqlparser::ast::Expr::Nested(inner) => expr_string_literal(inner),
+        _ => None,
+    }
+}
+
+fn column_is_date(meta: &TableMeta, name: &str) -> bool {
+    meta.columns
+        .iter()
+        .any(|col| col.name.eq_ignore_ascii_case(name) && date_column_type(&col.data_type))
+}
+
+pub(crate) fn reject_invalid_date_comparisons(
+    expr: &sqlparser::ast::Expr,
+    meta: &TableMeta,
+) -> Result<(), ExecError> {
+    match expr {
+        sqlparser::ast::Expr::BinaryOp {
+            left,
+            op:
+                sqlparser::ast::BinaryOperator::Eq
+                | sqlparser::ast::BinaryOperator::NotEq
+                | sqlparser::ast::BinaryOperator::Lt
+                | sqlparser::ast::BinaryOperator::LtEq
+                | sqlparser::ast::BinaryOperator::Gt
+                | sqlparser::ast::BinaryOperator::GtEq,
+            right,
+        } => {
+            reject_invalid_date_comparisons(left, meta)?;
+            reject_invalid_date_comparisons(right, meta)?;
+            let pair = expr_column_name_for_date(left)
+                .zip(expr_string_literal(right))
+                .or_else(|| expr_column_name_for_date(right).zip(expr_string_literal(left)));
+            if let Some((column, literal)) = pair {
+                if column_is_date(meta, &column) && !date_compare_literal_ok(&literal) {
+                    return Err(ExecError::Mysql {
+                        code: 1525,
+                        message: rusql_i18n::messages::sql_incorrect_date_compare(&literal),
+                    });
+                }
+            }
+            Ok(())
+        }
+        sqlparser::ast::Expr::BinaryOp { left, right, .. } => {
+            reject_invalid_date_comparisons(left, meta)?;
+            reject_invalid_date_comparisons(right, meta)
+        }
+        sqlparser::ast::Expr::UnaryOp { expr, .. }
+        | sqlparser::ast::Expr::Nested(expr)
+        | sqlparser::ast::Expr::IsNull(expr)
+        | sqlparser::ast::Expr::IsNotNull(expr) => reject_invalid_date_comparisons(expr, meta),
+        _ => Ok(()),
+    }
+}
+
+fn view_base_table_meta(session: &Session, view_name: &str) -> Option<TableMeta> {
+    let view = session.catalog.get_view(view_name)?;
+    let stmts = rusql_sql::parse(&view.sql).ok()?;
+    let sqlparser::ast::Statement::Query(query) = stmts.into_iter().next()? else {
+        return None;
+    };
+    let sqlparser::ast::SetExpr::Select(select) = query.body.as_ref() else {
+        return None;
+    };
+    let table = select.from.first()?.relation.to_string();
+    let bare = table
+        .rsplit('.')
+        .next()
+        .unwrap_or(table.as_str())
+        .trim_matches('`');
+    let key = table_storage_key(&session.database, bare);
+    session
+        .catalog
+        .get_table(&key)
+        .or_else(|| session.catalog.get_table(bare))
+        .cloned()
+}
+
 fn zero_date_value(value: &str) -> bool {
+    if value == "0" || value.starts_with("0000-00-00") {
+        return true;
+    }
     let date = value.split([' ', 'T']).next().unwrap_or(value);
     let mut parts = date.split('-');
     let _year = parts.next();
@@ -3910,9 +6084,10 @@ fn reject_unique_conflicts<E: StorageEngine>(
         {
             continue;
         }
-        let duplicated = existing
-            .iter()
-            .any(|old| idxs.iter().all(|&idx| old.get(idx) == row.get(idx)));
+        let duplicated = existing.iter().any(|old| {
+            idxs.iter()
+                .all(|&idx| pk_cells_equal(meta, idx, old.get(idx), row.get(idx)))
+        });
         if duplicated {
             let value = idxs
                 .iter()
@@ -3995,7 +6170,7 @@ fn expr_to_string(expr: &Expr) -> Result<String, ExecError> {
         Expr::Value(Value::Boolean(v)) => Ok(if *v { "1" } else { "0" }.into()),
         Expr::Value(Value::HexStringLiteral(hex)) => {
             let digits = hex.trim_start_matches("0x").trim_start_matches("0X");
-            u64::from_str_radix(digits, 16)
+            u128::from_str_radix(digits, 16)
                 .map(|n| n.to_string())
                 .map_err(|_| ExecError::Message(format!("unsupported hex literal: {hex}")))
         }
@@ -4019,7 +6194,13 @@ fn execute_derived_select<E: StorageEngine>(
             rows = filter_inline_rows(engine, session, rows, &table_columns, &filter, &[], None)?;
         }
         let (columns, rows) = if select_has_group_by(select) {
-            execute_group_by(select, &table_columns, rows)?
+            execute_group_by_with_session(
+                select,
+                &table_columns,
+                rows,
+                Some(session),
+                &engine.index_metas(),
+            )?
         } else {
             execute_scalar_aggregate(select, &table_columns, rows)?
         };
@@ -4079,8 +6260,13 @@ fn eval_or_project_select<E: StorageEngine>(
             rows,
         )
     } else {
-        let (out_columns, proj_indices) =
-            resolve_projection(&select.projection, &table_columns, wildcard_columns)?;
+        let (out_columns, proj_indices) = resolve_projection(
+            session,
+            select,
+            &select.projection,
+            &table_columns,
+            wildcard_columns,
+        )?;
         finalize_select_rows(out_columns, proj_indices, table_columns, rows)
     }
 }
@@ -4094,6 +6280,14 @@ fn apply_statement_column_names(
     let Some(names) = rusql_sql::select_list_source_names(&session.statement_sql) else {
         return;
     };
+    if select.projection.iter().any(|item| {
+        matches!(
+            item,
+            SelectItem::Wildcard(_) | SelectItem::QualifiedWildcard(_, _)
+        )
+    }) {
+        return;
+    }
     if names.len() != out_columns.len() || names.len() != select.projection.len() {
         return;
     }
@@ -4144,11 +6338,13 @@ fn eval_projection_select<E: StorageEngine>(
             }
             SelectItem::QualifiedWildcard(prefix, _) => {
                 let prefix = object_name_to_string(prefix);
-                let cols: Vec<String> = wildcard_columns
-                    .iter()
-                    .filter(|c| c.starts_with(&format!("{prefix}.")))
-                    .cloned()
-                    .collect();
+                let cols = qualified_wildcard_names(
+                    session,
+                    select,
+                    &prefix,
+                    table_columns,
+                    wildcard_columns,
+                )?;
                 let indices = invisible_column::indices_for_wildcard(table_columns, &cols)?;
                 let out_rows = rows
                     .into_iter()
@@ -4161,16 +6357,25 @@ fn eval_projection_select<E: StorageEngine>(
     }
     let mut out_columns = Vec::with_capacity(select.projection.len());
     for item in &select.projection {
-        let (expr, alias) = match item {
-            SelectItem::UnnamedExpr(expr) => (expr, None),
-            SelectItem::ExprWithAlias { expr, alias } => (expr, Some(alias.value.as_str())),
-            other => {
-                return Err(ExecError::Message(format!(
-                    "unsupported SELECT item: {other:?}"
-                )))
+        match item {
+            SelectItem::UnnamedExpr(expr) => {
+                out_columns.push(expr_output_name(expr, None)?);
             }
-        };
-        out_columns.push(expr_output_name(expr, alias)?);
+            SelectItem::ExprWithAlias { expr, alias } => {
+                out_columns.push(expr_output_name(expr, Some(alias.value.as_str()))?);
+            }
+            SelectItem::Wildcard(_) => out_columns.extend(wildcard_columns.iter().cloned()),
+            SelectItem::QualifiedWildcard(prefix, _) => {
+                let cols = qualified_wildcard_names(
+                    session,
+                    select,
+                    &object_name_to_string(prefix),
+                    table_columns,
+                    wildcard_columns,
+                )?;
+                out_columns.extend(cols);
+            }
+        }
     }
     apply_statement_column_names(session, select, &mut out_columns);
     let window_cols = window::precompute(select, table_columns, &rows)?;
@@ -4181,17 +6386,42 @@ fn eval_projection_select<E: StorageEngine>(
             let (expr, _alias) = match item {
                 SelectItem::UnnamedExpr(expr) => (expr, None),
                 SelectItem::ExprWithAlias { expr, alias } => (expr, Some(alias.value.as_str())),
-                other => {
-                    return Err(ExecError::Message(format!(
-                        "unsupported SELECT item: {other:?}"
-                    )))
+                SelectItem::Wildcard(_) | SelectItem::QualifiedWildcard(_, _) => {
+                    let cols = match item {
+                        SelectItem::Wildcard(_) => wildcard_columns.to_vec(),
+                        SelectItem::QualifiedWildcard(prefix, _) => qualified_wildcard_names(
+                            session,
+                            select,
+                            &object_name_to_string(prefix),
+                            table_columns,
+                            wildcard_columns,
+                        )?,
+                        _ => unreachable!(),
+                    };
+                    let idxs = invisible_column::indices_for_wildcard(table_columns, &cols)?;
+                    for idx in idxs {
+                        out_row.push(row[idx].clone());
+                    }
+                    continue;
                 }
             };
             let val = if let Some(vals) = &window_cols[proj_idx] {
                 vals[row_idx].clone()
             } else {
                 match expr {
-                    Expr::Subquery(q) => eval_scalar_subquery(engine, session, *q.clone())?,
+                    Expr::Subquery(q) => {
+                        eval_scalar_subquery(engine, session, *q.clone(), row, table_columns)?
+                    }
+                    other if subquery::expr_contains_subquery(other) => {
+                        let ready = subquery::materialize_scalar_subqueries(
+                            engine,
+                            session,
+                            row,
+                            table_columns,
+                            other,
+                        )?;
+                        eval_projected_expr(row, table_columns, &ready, session)?
+                    }
                     other => eval_projected_expr(row, table_columns, other, session)?,
                 }
             };
@@ -4226,8 +6456,110 @@ fn eval_projected_expr(
     eval_expr(row, table_columns, expr, Some(session))
 }
 
+/// Columns named by `table.*`. A single-table `FROM` uses unqualified names, so
+/// the prefix has to match the table or its alias. A join keeps one slice per side.
+fn qualified_wildcard_names(
+    session: &Session,
+    select: &sqlparser::ast::Select,
+    prefix: &str,
+    table_columns: &[String],
+    wildcard_columns: &[String],
+) -> Result<Vec<String>, ExecError> {
+    let dotted: Vec<String> = wildcard_columns
+        .iter()
+        .filter(|c| {
+            c.len() > prefix.len() + 1
+                && c.as_bytes().get(prefix.len()) == Some(&b'.')
+                && c[..prefix.len()].eq_ignore_ascii_case(prefix)
+        })
+        .cloned()
+        .collect();
+    if !dotted.is_empty() {
+        return Ok(dotted);
+    }
+    let bare = prefix.rsplit('.').next().unwrap_or(prefix);
+    let mut offset = 0usize;
+    for from in &select.from {
+        if qualifier_matches_factor(session, &from.relation, bare) {
+            let width = factor_column_count(session, &from.relation, table_columns.len());
+            return Ok(slice_wildcard(wildcard_columns, offset, width));
+        }
+        offset += factor_column_count(session, &from.relation, 0);
+        for join in &from.joins {
+            if qualifier_matches_factor(session, &join.relation, bare) {
+                let width = factor_column_count(session, &join.relation, table_columns.len());
+                return Ok(slice_wildcard(wildcard_columns, offset, width));
+            }
+            offset += factor_column_count(session, &join.relation, 0);
+        }
+    }
+    if select.from.len() == 1
+        && select.from[0].joins.is_empty()
+        && qualifier_matches_factor(session, &select.from[0].relation, bare)
+    {
+        return Ok(wildcard_columns.to_vec());
+    }
+    Err(ExecError::Mysql {
+        code: 1051,
+        message: rusql_i18n::messages::sql_unknown_table(bare),
+    })
+}
+
+fn slice_wildcard(columns: &[String], offset: usize, width: usize) -> Vec<String> {
+    columns.iter().skip(offset).take(width).cloned().collect()
+}
+
+fn qualifier_matches_factor(
+    session: &Session,
+    factor: &sqlparser::ast::TableFactor,
+    bare: &str,
+) -> bool {
+    match factor {
+        sqlparser::ast::TableFactor::Table { name, alias, .. } => {
+            if alias
+                .as_ref()
+                .is_some_and(|a| a.name.value.eq_ignore_ascii_case(bare))
+            {
+                return true;
+            }
+            if alias.is_some() {
+                return false;
+            }
+            let table = object_name_to_string(name);
+            let table_bare = table.rsplit('.').next().unwrap_or(table.as_str());
+            table_bare.eq_ignore_ascii_case(bare)
+                || resolve_object_storage_key(session, name)
+                    .ok()
+                    .and_then(|key| key.rsplit('.').next().map(|n| n.eq_ignore_ascii_case(bare)))
+                    .unwrap_or(false)
+        }
+        sqlparser::ast::TableFactor::Derived { alias, .. } => alias
+            .as_ref()
+            .is_some_and(|a| a.name.value.eq_ignore_ascii_case(bare)),
+        _ => false,
+    }
+}
+
+fn factor_column_count(
+    session: &Session,
+    factor: &sqlparser::ast::TableFactor,
+    fallback: usize,
+) -> usize {
+    match factor {
+        sqlparser::ast::TableFactor::Table { name, .. } => {
+            resolve_object_storage_key(session, name)
+                .ok()
+                .and_then(|key| session.catalog.get_table(&key).map(|m| m.columns.len()))
+                .unwrap_or(fallback)
+        }
+        _ => fallback,
+    }
+}
+
 /// `SELECT` list ? output column names and optional source indices (`None` = `*`).
 fn resolve_projection(
+    session: &Session,
+    select: &sqlparser::ast::Select,
     projection: &[SelectItem],
     table_columns: &[String],
     wildcard_columns: &[String],
@@ -4241,11 +6573,13 @@ fn resolve_projection(
             }
             SelectItem::QualifiedWildcard(prefix, _) => {
                 let prefix = object_name_to_string(prefix);
-                let cols: Vec<String> = wildcard_columns
-                    .iter()
-                    .filter(|c| c.starts_with(&format!("{prefix}.")))
-                    .cloned()
-                    .collect();
+                let cols = qualified_wildcard_names(
+                    session,
+                    select,
+                    &prefix,
+                    table_columns,
+                    wildcard_columns,
+                )?;
                 let indices = invisible_column::indices_for_wildcard(table_columns, &cols)?;
                 return Ok((cols, Some(indices)));
             }
@@ -4255,22 +6589,38 @@ fn resolve_projection(
     let mut names = Vec::with_capacity(projection.len());
     let mut indices = Vec::with_capacity(projection.len());
     for item in projection {
-        let (expr, alias) = match item {
-            SelectItem::UnnamedExpr(expr) => (expr, None),
-            SelectItem::ExprWithAlias { expr, alias } => (expr, Some(alias.value.clone())),
-            other => {
-                return Err(ExecError::Message(format!(
-                    "unsupported SELECT item: {other:?}"
-                )))
+        match item {
+            SelectItem::Wildcard(_) => {
+                let star = invisible_column::indices_for_wildcard(table_columns, wildcard_columns)?;
+                names.extend(wildcard_columns.iter().cloned());
+                indices.extend(star);
             }
-        };
-        let col = expr_column_name(expr)?;
-        let idx = table_columns
-            .iter()
-            .position(|c| c.eq_ignore_ascii_case(&col))
-            .ok_or_else(|| ExecError::Message(format!("unknown column '{col}'")))?;
-        names.push(alias.unwrap_or(col));
-        indices.push(idx);
+            SelectItem::QualifiedWildcard(prefix, _) => {
+                let prefix = object_name_to_string(prefix);
+                let cols = qualified_wildcard_names(
+                    session,
+                    select,
+                    &prefix,
+                    table_columns,
+                    wildcard_columns,
+                )?;
+                let star = invisible_column::indices_for_wildcard(table_columns, &cols)?;
+                names.extend(cols);
+                indices.extend(star);
+            }
+            SelectItem::UnnamedExpr(expr) => {
+                let col = expr_column_name(expr)?;
+                let idx = column_ref::resolve_column_index(table_columns, &col)?;
+                names.push(column_ref::bare_column(&col).to_string());
+                indices.push(idx);
+            }
+            SelectItem::ExprWithAlias { expr, alias } => {
+                let col = expr_column_name(expr)?;
+                let idx = column_ref::resolve_column_index(table_columns, &col)?;
+                names.push(alias.value.clone());
+                indices.push(idx);
+            }
+        }
     }
     Ok((names, Some(indices)))
 }
@@ -4278,9 +6628,7 @@ fn resolve_projection(
 fn expr_column_name(expr: &Expr) -> Result<String, ExecError> {
     match expr {
         Expr::Identifier(id) => Ok(id.value.clone()),
-        Expr::CompoundIdentifier(parts) => parts
-            .last()
-            .map(|id| id.value.clone())
+        Expr::CompoundIdentifier(_) => column_ref::column_ref_name(expr)
             .ok_or_else(|| ExecError::Message("empty compound identifier".into())),
         // SQLTools quotes aliases and ORDER BY keys with `"name"`. sqlparser's
         // MySQL dialect stores that as a double-quoted string, not an identifier.
@@ -4310,6 +6658,54 @@ fn extract_offset(offset: Option<&Offset>) -> Result<Option<usize>, ExecError> {
     }
 }
 
+/// MySQL rejects a view column whose name is empty or only spaces.
+fn reject_blank_view_columns(query: &sqlparser::ast::Query) -> Result<(), ExecError> {
+    reject_blank_view_set_expr(query.body.as_ref())
+}
+
+fn reject_blank_view_set_expr(body: &sqlparser::ast::SetExpr) -> Result<(), ExecError> {
+    match body {
+        sqlparser::ast::SetExpr::Select(select) => {
+            for item in &select.projection {
+                let name = match item {
+                    sqlparser::ast::SelectItem::ExprWithAlias { alias, .. } => {
+                        Some(alias.value.as_str())
+                    }
+                    sqlparser::ast::SelectItem::UnnamedExpr(Expr::Identifier(id)) => {
+                        Some(id.value.as_str())
+                    }
+                    _ => None,
+                };
+                if let Some(name) = name {
+                    if name.trim().is_empty() {
+                        return Err(ExecError::Mysql {
+                            code: 1166,
+                            message: rusql_i18n::messages::sql_incorrect_column_name(name),
+                        });
+                    }
+                }
+            }
+            for item in &select.projection {
+                if let sqlparser::ast::SelectItem::UnnamedExpr(Expr::Subquery(query))
+                | sqlparser::ast::SelectItem::ExprWithAlias {
+                    expr: Expr::Subquery(query),
+                    ..
+                } = item
+                {
+                    reject_blank_view_columns(query)?;
+                }
+            }
+            Ok(())
+        }
+        sqlparser::ast::SetExpr::Query(query) => reject_blank_view_columns(query),
+        sqlparser::ast::SetExpr::SetOperation { left, right, .. } => {
+            reject_blank_view_set_expr(left)?;
+            reject_blank_view_set_expr(right)
+        }
+        _ => Ok(()),
+    }
+}
+
 fn extract_limit(limit: Option<&Expr>) -> Result<Option<usize>, ExecError> {
     let Some(expr) = limit else {
         return Ok(None);
@@ -4319,6 +6715,13 @@ fn extract_limit(limit: Option<&Expr>) -> Result<Option<usize>, ExecError> {
             .parse::<usize>()
             .map(Some)
             .map_err(|_| ExecError::Message("invalid LIMIT value".into())),
+        Expr::UnaryOp {
+            op: sqlparser::ast::UnaryOperator::Minus,
+            ..
+        } => Err(ExecError::Mysql {
+            code: 1064,
+            message: rusql_i18n::messages::sql_syntax_error("-1", 1),
+        }),
         _ => Err(ExecError::Mysql {
             code: 1210,
             message: rusql_i18n::messages::sql_incorrect_execute_arguments(),
@@ -4362,6 +6765,7 @@ fn table_column_collations(session: &Session, table: &str) -> Vec<Collation> {
 fn try_index_ordered_scan<E: StorageEngine>(
     engine: &E,
     table: &str,
+    table_meta: Option<&TableMeta>,
     table_columns: &[String],
     order_by: Option<&OrderBy>,
     offset: Option<usize>,
@@ -4381,6 +6785,13 @@ fn try_index_ordered_scan<E: StorageEngine>(
         return Ok(None);
     };
     if !table_columns.iter().any(|c| c.eq_ignore_ascii_case(&col)) {
+        return Ok(None);
+    }
+    if table_meta.is_some_and(|meta| {
+        meta.columns
+            .iter()
+            .any(|c| c.name.eq_ignore_ascii_case(&col) && column_uses_collation(c))
+    }) {
         return Ok(None);
     }
     let ascending = ob.asc.unwrap_or(true);
@@ -4439,10 +6850,8 @@ fn resolve_order_by(
             ordinal - 1
         } else {
             let col = expr_column_name(&ob.expr)?;
-            columns
-                .iter()
-                .position(|c| c.eq_ignore_ascii_case(&col))
-                .ok_or_else(|| ExecError::Message(format!("unknown ORDER BY column '{col}'")))?
+            column_ref::resolve_column_index(columns, &col)
+                .map_err(|_| ExecError::Message(format!("unknown ORDER BY column '{col}'")))?
         };
         keys.push(SortKey {
             col_idx: idx,
@@ -4479,7 +6888,7 @@ fn try_resolve_order_by(
         let Ok(col) = expr_column_name(&ob.expr) else {
             return Ok(None);
         };
-        let Some(idx) = columns.iter().position(|c| c.eq_ignore_ascii_case(&col)) else {
+        let Ok(idx) = column_ref::resolve_column_index(columns, &col) else {
             return Ok(None);
         };
         keys.push(SortKey {
@@ -4522,8 +6931,22 @@ fn finish_row_set(
     limit: Option<usize>,
     column_collations: &[Collation],
 ) -> Result<Vec<Row>, ExecError> {
-    let keys = resolve_order_by(order_by, columns, column_collations)?;
-    let ordered = apply_order_by(rows, &keys);
+    let ordered = match resolve_order_by(order_by, columns, column_collations) {
+        Ok(keys) => apply_order_by(rows, &keys),
+        Err(err) => {
+            let Some(order) = order_by else {
+                return Err(err);
+            };
+            if order
+                .exprs
+                .iter()
+                .all(|item| expr_column_name(&item.expr).is_ok())
+            {
+                return Err(err);
+            }
+            sort_rows_by_order_exprs(columns, rows, order)?
+        }
+    };
     if session.sql_calc_found_rows {
         session.found_rows = ordered.len() as i64;
     }
@@ -4577,7 +7000,7 @@ fn finish_information_schema_select(
     };
     if select_has_group_by(select) || select_has_aggregate(select) {
         let (columns, rows) = if select_has_group_by(select) {
-            execute_group_by(select, &columns, rows)?
+            execute_group_by_with_session(select, &columns, rows, Some(session), &[])?
         } else {
             execute_scalar_aggregate(select, &columns, rows)?
         };
@@ -4592,7 +7015,7 @@ fn finish_information_schema_select(
     // SQLTools orders the database list by `schema_name <> '<db>', schema_name`
     // before the select list replaces those names with aliases and literals.
     // A name that is an output column, including an alias, stays on the later sort.
-    let output_names = information_schema_output_names(select, &columns)?;
+    let output_names = information_schema_output_names(session, select, &columns)?;
     let order_on_source = order_by_uses_source_columns(order_by, &columns, &output_names);
     let rows = if order_on_source {
         let order_by = order_by.expect("source ORDER BY");
@@ -4600,7 +7023,7 @@ fn finish_information_schema_select(
     } else {
         rows
     };
-    let (columns, rows) = project_information_schema_rows(select, columns, rows)?;
+    let (columns, rows) = project_information_schema_rows(session, select, columns, rows)?;
     let rows = apply_select_distinct(select, rows)?;
     finish_rows_query(
         session,
@@ -4623,13 +7046,14 @@ fn projection_is_column_refs(projection: &[SelectItem]) -> bool {
 /// Column refs stay on the index projection. Literals (SQLTools `'connection.database'`)
 /// are evaluated per row.
 fn project_information_schema_rows(
+    session: &Session,
     select: &sqlparser::ast::Select,
     columns: Vec<String>,
     rows: Vec<Row>,
 ) -> Result<(Vec<String>, Vec<Row>), ExecError> {
     if projection_is_column_refs(&select.projection) {
         let (out_columns, proj_indices) =
-            resolve_projection(&select.projection, &columns, &columns)?;
+            resolve_projection(session, select, &select.projection, &columns, &columns)?;
         return finalize_select_rows(out_columns, proj_indices, columns, rows);
     }
     let mut out_columns = Vec::with_capacity(select.projection.len());
@@ -4665,6 +7089,7 @@ fn project_information_schema_rows(
 }
 
 fn information_schema_output_names(
+    session: &Session,
     select: &sqlparser::ast::Select,
     source_columns: &[String],
 ) -> Result<Vec<String>, ExecError> {
@@ -4673,11 +7098,13 @@ fn information_schema_output_names(
             SelectItem::Wildcard(_) => return Ok(source_columns.to_vec()),
             SelectItem::QualifiedWildcard(prefix, _) => {
                 let prefix = object_name_to_string(prefix);
-                return Ok(source_columns
-                    .iter()
-                    .filter(|c| c.starts_with(&format!("{prefix}.")))
-                    .cloned()
-                    .collect());
+                return qualified_wildcard_names(
+                    session,
+                    select,
+                    &prefix,
+                    source_columns,
+                    source_columns,
+                );
             }
             _ => {}
         }
@@ -4716,12 +7143,24 @@ fn order_by_uses_source_columns(
         .iter()
         .all(|ob| match expr_column_name(&ob.expr) {
             Ok(col) => {
-                let in_output = output_names.iter().any(|c| c.eq_ignore_ascii_case(&col));
-                let in_source = source_columns.iter().any(|c| c.eq_ignore_ascii_case(&col));
+                let bare = column_ref::bare_column(&col);
+                let in_output = output_names
+                    .iter()
+                    .any(|c| c.eq_ignore_ascii_case(&col) || c.eq_ignore_ascii_case(bare));
+                let in_source = column_ref::resolve_column_index(source_columns, &col).is_ok();
                 in_source && !in_output
             }
             Err(_) => true,
         })
+}
+
+fn order_key_compare(left: &str, right: &str) -> std::cmp::Ordering {
+    match (left.parse::<f64>(), right.parse::<f64>()) {
+        (Ok(left), Ok(right)) => left
+            .partial_cmp(&right)
+            .unwrap_or(std::cmp::Ordering::Equal),
+        _ => DEFAULT_COLLATION.compare(left, right),
+    }
 }
 
 fn sort_rows_by_order_exprs(
@@ -4746,7 +7185,7 @@ fn sort_rows_by_order_exprs(
     }
     keyed.sort_by(|left, right| {
         for (idx, ob) in order_by.exprs.iter().enumerate() {
-            let ord = DEFAULT_COLLATION.compare(&left.0[idx], &right.0[idx]);
+            let ord = order_key_compare(&left.0[idx], &right.0[idx]);
             let ord = if ob.asc.unwrap_or(true) {
                 ord
             } else {
@@ -4790,9 +7229,11 @@ fn execute_view_query<E: StorageEngine>(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn finish_view_select<E: StorageEngine>(
     engine: &mut E,
     session: &mut Session,
+    view_name: &str,
     result: QueryResult,
     outer: &sqlparser::ast::Select,
     order_by: Option<&OrderBy>,
@@ -4802,8 +7243,21 @@ fn finish_view_select<E: StorageEngine>(
     let QueryResult::Rows { columns, mut rows } = result else {
         return Ok(result);
     };
+    if let Some(meta) = view_base_table_meta(session, view_name) {
+        if let Some(selection) = outer.selection.as_ref() {
+            reject_invalid_date_comparisons(selection, &meta)?;
+        }
+        if let Some(having) = outer.having.as_ref() {
+            reject_invalid_date_comparisons(having, &meta)?;
+        }
+    }
     if let Some(filter) = parse_where_with_subqueries(outer.selection.as_ref())? {
         rows = filter_inline_rows(engine, session, rows, &columns, &filter, &[], None)?;
+    }
+    if let Some(having) = outer.having.as_ref() {
+        if let Some(filter) = parse_where_filter(Some(having))? {
+            rows = filter_inline_rows(engine, session, rows, &columns, &filter, &[], None)?;
+        }
     }
     let source_order = try_resolve_order_by(order_by, &columns, &[])?;
     if let Some(keys) = &source_order {
@@ -4883,6 +7337,164 @@ mod tests {
     use super::*;
     use rusql_planner::plan;
     use rusql_sql::parse;
+
+    #[test]
+    fn qualified_star_and_mysql_string_functions() {
+        let mut session = Session::new(1, "root");
+        session.database = "rusql".into();
+        let mut exec = heap_executor();
+        exec_ok(
+            &mut exec,
+            &mut session,
+            "CREATE TABLE star_t (a CHAR(4), b CHAR(4), n INT)",
+        );
+        let plans = plan(
+            &session,
+            parse("INSERT INTO star_t VALUES ('ab', 'cd', 7)").unwrap(),
+        );
+        exec.execute(&mut session, &plans, None).unwrap();
+        let rows = exec_rows(&mut exec, &mut session, "SELECT star_t.* FROM star_t");
+        assert_eq!(
+            rows,
+            vec![vec!["ab".to_string(), "cd".to_string(), "7".to_string()]]
+        );
+        assert_eq!(
+            exec_rows(&mut exec, &mut session, "SELECT a, star_t.* FROM star_t"),
+            vec![vec![
+                "ab".to_string(),
+                "ab".to_string(),
+                "cd".to_string(),
+                "7".to_string()
+            ]]
+        );
+        assert_eq!(
+            exec_scalar(&mut exec, &mut session, "SELECT HEX(UNHEX('6162'))"),
+            "6162"
+        );
+        assert_eq!(
+            exec_scalar(&mut exec, &mut session, "SELECT CHARSET(a) FROM star_t"),
+            "utf8mb4"
+        );
+        assert_eq!(
+            exec_scalar(&mut exec, &mut session, "SELECT COLLATION(n) FROM star_t"),
+            "binary"
+        );
+        let plans = plan(&session, parse("SELECT nosuch.* FROM star_t").unwrap());
+        let err = exec.execute(&mut session, &plans, None).unwrap_err();
+        assert!(
+            matches!(err, ExecError::Mysql { code: 1051, .. }),
+            "unknown qualified star must be errno 1051, got {err:?}"
+        );
+        let nested = exec_rows(
+            &mut exec,
+            &mut session,
+            "SELECT (SELECT a FROM star_t LIMIT 1)",
+        );
+        assert_eq!(nested, vec![vec!["ab".to_string()]]);
+        assert_eq!(
+            exec_scalar(
+                &mut exec,
+                &mut session,
+                "SELECT 'honeysuckle' LIKE 'honeysuckl_'"
+            ),
+            "1"
+        );
+        assert_eq!(
+            exec_scalar(&mut exec, &mut session, "SELECT 'honeysuckle' LIKE 'h%le'"),
+            "1"
+        );
+        assert_eq!(
+            exec_scalar(&mut exec, &mut session, "SELECT UNHEX('')"),
+            rusql_core::DISPLAY_EMPTY
+        );
+    }
+
+    #[test]
+    fn comma_join_and_table_auto_increment_match_mysql8() {
+        let mut session = Session::new(1, "root");
+        session.database = "rusql".into();
+        let mut exec = heap_executor();
+        exec_ok(
+            &mut exec,
+            &mut session,
+            "CREATE TABLE comma_t1 (Period INT, n INT)",
+        );
+        exec_ok(
+            &mut exec,
+            &mut session,
+            "CREATE TABLE comma_t2 (fld3 CHAR(8), companynr INT)",
+        );
+        let plans = plan(
+            &session,
+            parse("INSERT INTO comma_t1 VALUES (9410, 1)").unwrap(),
+        );
+        exec.execute(&mut session, &plans, None).unwrap();
+        let plans = plan(
+            &session,
+            parse("INSERT INTO comma_t2 VALUES ('Omaha', 37), ('Rome', 37)").unwrap(),
+        );
+        exec.execute(&mut session, &plans, None).unwrap();
+        let rows = exec_rows(
+            &mut exec,
+            &mut session,
+            "SELECT DISTINCT comma_t2.fld3, period FROM comma_t2, comma_t1 WHERE companynr=37 AND fld3 LIKE 'O%'",
+        );
+        assert_eq!(rows, vec![vec!["Omaha".to_string(), "9410".to_string()]]);
+        exec_ok(
+            &mut exec,
+            &mut session,
+            "CREATE TABLE comma_ai (id BIGINT AUTO_INCREMENT PRIMARY KEY, a INT) AUTO_INCREMENT=9999999999",
+        );
+        let plans = plan(
+            &session,
+            parse("INSERT INTO comma_ai VALUES (NULL, 1)").unwrap(),
+        );
+        exec.execute(&mut session, &plans, None).unwrap();
+        assert_eq!(
+            exec_scalar(&mut exec, &mut session, "SELECT id FROM comma_ai"),
+            "9999999999"
+        );
+        exec_ok(
+            &mut exec,
+            &mut session,
+            "CREATE TABLE comma_dec (quantity DECIMAL(2) UNSIGNED)",
+        );
+        let plans = plan(
+            &session,
+            parse("CREATE TABLE comma_dbl (price DOUBLE(11,0))").unwrap(),
+        );
+        exec.execute(&mut session, &plans, None).unwrap();
+    }
+
+    #[test]
+    fn select_nesting_matches_mysql8_limit() {
+        std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                fn nested_select(wrappers: usize) -> String {
+                    let mut sql = String::from("1");
+                    for _ in 0..wrappers {
+                        sql = format!("(SELECT {sql})");
+                    }
+                    format!("SELECT {sql}")
+                }
+                let mut session = Session::new(1, "root");
+                let mut exec = heap_executor();
+                let accepted = nested_select(63);
+                let rows = exec_rows(&mut exec, &mut session, &accepted);
+                assert_eq!(rows, vec![vec!["1".to_string()]]);
+                let rejected = nested_select(64);
+                let plans = plan(&session, parse(&rejected).unwrap());
+                let err = exec.execute(&mut session, &plans, None).unwrap_err();
+                assert!(
+                    matches!(err, ExecError::Mysql { code: 1473, .. }),
+                    "64 nested SELECT wrappers must be errno 1473, got {err:?}"
+                );
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
 
     #[test]
     fn describe_primary_key_and_not_null() {
@@ -9026,8 +11638,8 @@ mod tests {
         );
         let err = exec.execute(&mut session, &plans, None).unwrap_err();
         assert!(
-            matches!(err, ExecError::Storage(_)),
-            "unknown information_schema table must be Storage/1146, got {err:?}"
+            matches!(err, ExecError::Mysql { code: 1109, .. }),
+            "unknown information_schema table must be errno 1109, got {err:?}"
         );
     }
 
@@ -9155,6 +11767,8 @@ mod tests {
             name: "gap_fn".into(),
             return_type: "INT".into(),
             return_expr: "1".into(),
+            body: Vec::new(),
+            deterministic: false,
         });
         let plans = plan(
             &session,
@@ -9199,8 +11813,8 @@ mod tests {
         );
         let err = exec.execute(&mut session, &plans, None).unwrap_err();
         assert!(
-            matches!(err, ExecError::Storage(_)),
-            "unknown information_schema table must be Storage/1146, got {err:?}"
+            matches!(err, ExecError::Mysql { code: 1109, .. }),
+            "unknown information_schema table must be errno 1109, got {err:?}"
         );
     }
 
@@ -10343,6 +12957,8 @@ mod tests {
             name: "double_it".into(),
             return_type: "INT".into(),
             return_expr: "1".into(),
+            body: Vec::new(),
+            deterministic: false,
         });
         session.catalog.create_procedure(ProcedureMeta {
             schema: DEFAULT_SCHEMA.into(),
@@ -11102,6 +13718,8 @@ ORDER BY
             name: "f".into(),
             return_type: "INT".into(),
             return_expr: "42".into(),
+            body: Vec::new(),
+            deterministic: false,
         });
         session.catalog.create_procedure(ProcedureMeta {
             schema: DEFAULT_SCHEMA.into(),
@@ -11215,6 +13833,8 @@ ORDER BY
             name: "f".into(),
             return_type: "INT".into(),
             return_expr: "42".into(),
+            body: Vec::new(),
+            deterministic: false,
         });
         session.catalog.create_trigger(TriggerMeta {
             schema: DEFAULT_SCHEMA.into(),
@@ -11293,6 +13913,8 @@ ORDER BY
             name: "f".into(),
             return_type: "INT".into(),
             return_expr: "42".into(),
+            body: Vec::new(),
+            deterministic: false,
         });
         session.catalog.create_procedure(ProcedureMeta {
             schema: DEFAULT_SCHEMA.into(),
@@ -11383,6 +14005,8 @@ ORDER BY
             name: "f".into(),
             return_type: "INT".into(),
             return_expr: "42".into(),
+            body: Vec::new(),
+            deterministic: false,
         });
         session.catalog.create_procedure(ProcedureMeta {
             schema: DEFAULT_SCHEMA.into(),
@@ -11472,6 +14096,8 @@ ORDER BY
             name: "f".into(),
             return_type: "INT".into(),
             return_expr: "42".into(),
+            body: Vec::new(),
+            deterministic: false,
         });
         session.catalog.create_procedure(ProcedureMeta {
             schema: DEFAULT_SCHEMA.into(),
@@ -11558,6 +14184,8 @@ ORDER BY
             name: "f".into(),
             return_type: "INT".into(),
             return_expr: "42".into(),
+            body: Vec::new(),
+            deterministic: false,
         });
 
         let (columns, rows) = show_events_rows(&mut exec, &mut session, "SHOW EVENTS");
@@ -11630,6 +14258,8 @@ ORDER BY
             name: "f".into(),
             return_type: "INT".into(),
             return_expr: "42".into(),
+            body: Vec::new(),
+            deterministic: false,
         });
         session.catalog.create_event(EventMeta {
             schema: DEFAULT_SCHEMA.into(),
@@ -12270,6 +14900,34 @@ ORDER BY
         ) {
             ExecError::Mysql { code, .. } => assert_eq!(code, 1191),
             other => panic!("expected errno 1191 before natural-language rejection, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn unqualified_join_on_matches_mysql() {
+        let mut session = Session::new(1, "root");
+        let mut exec = heap_executor();
+        for sql in [
+            "CREATE TABLE t1 (id1 INT NOT NULL)",
+            "CREATE TABLE t2 (id2 INT NOT NULL)",
+            "INSERT INTO t1 VALUES (1),(2)",
+            "INSERT INTO t2 VALUES (1)",
+        ] {
+            exec_sql(&mut exec, &mut session, sql);
+        }
+        let plans = plan(
+            &session,
+            parse("SELECT * FROM t1 LEFT JOIN t2 ON id1 = id2").unwrap(),
+        );
+        match exec.execute(&mut session, &plans, None) {
+            Ok(results) => match &results[0] {
+                QueryResult::Rows { columns, rows } => {
+                    assert_eq!(columns, &["id1".to_string(), "id2".to_string()]);
+                    assert_eq!(rows.len(), 2);
+                }
+                other => panic!("expected rows, got {other:?}"),
+            },
+            Err(err) => panic!("unqualified join failed: {err}"),
         }
     }
 }

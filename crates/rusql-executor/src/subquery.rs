@@ -5,7 +5,44 @@ use crate::{execute_one, scan_table_factor, ExecError, QueryResult};
 use rusql_core::{Collation, PrivilegeStore, Session};
 use rusql_planner::Plan;
 use rusql_storage::{Row, StorageEngine};
-use sqlparser::ast::{Expr, Query, SetExpr, Statement};
+use sqlparser::ast::{Expr, Query, SelectItem, SetExpr, Statement, Visit, Visitor};
+use std::ops::ControlFlow;
+
+/// MySQL 8 accepts an outer `SELECT` plus 63 nested `(SELECT ...)` wrappers.
+/// The 64th wrapper is errno 1473.
+const MYSQL_MAX_SELECT_NESTING: usize = 64;
+
+struct SelectNesting {
+    current: usize,
+    max: usize,
+}
+
+impl Visitor for SelectNesting {
+    type Break = ();
+
+    fn pre_visit_query(&mut self, _query: &Query) -> ControlFlow<Self::Break> {
+        self.current += 1;
+        self.max = self.max.max(self.current);
+        ControlFlow::Continue(())
+    }
+
+    fn post_visit_query(&mut self, _query: &Query) -> ControlFlow<Self::Break> {
+        self.current = self.current.saturating_sub(1);
+        ControlFlow::Continue(())
+    }
+}
+
+pub(crate) fn reject_excessive_select_nesting(stmt: &Statement) -> Result<(), ExecError> {
+    let mut nesting = SelectNesting { current: 0, max: 0 };
+    let _ = stmt.visit(&mut nesting);
+    if nesting.max > MYSQL_MAX_SELECT_NESTING {
+        return Err(ExecError::Mysql {
+            code: 1473,
+            message: rusql_i18n::messages::sql_too_high_select_nesting(),
+        });
+    }
+    Ok(())
+}
 
 pub(crate) fn run_query<E: StorageEngine>(
     engine: &mut E,
@@ -32,10 +69,13 @@ pub(crate) fn filter_rows_with_subqueries<E: StorageEngine>(
     columns: &[String],
     filter: &WhereFilter,
 ) -> Result<Vec<Row>, ExecError> {
-    Ok(rows
-        .into_iter()
-        .filter(|r| row_matches(engine, session, r, columns, filter) == Tri::True)
-        .collect())
+    let mut kept = Vec::new();
+    for row in rows {
+        if row_matches(engine, session, &row, columns, filter)? == Tri::True {
+            kept.push(row);
+        }
+    }
+    Ok(kept)
 }
 
 fn row_matches<E: StorageEngine>(
@@ -44,7 +84,7 @@ fn row_matches<E: StorageEngine>(
     row: &Row,
     columns: &[String],
     filter: &WhereFilter,
-) -> Tri {
+) -> Result<Tri, ExecError> {
     match filter {
         WhereFilter::Pred(pred) => match pred {
             Predicate::InSubquery {
@@ -55,60 +95,82 @@ fn row_matches<E: StorageEngine>(
                 let matched =
                     match eval_in_subquery(engine, session, row, columns, column, subquery) {
                         Ok(v) => v,
-                        Err(_) => return Tri::False,
+                        Err(_) => return Ok(Tri::False),
                     };
                 let tri = if matched { Tri::True } else { Tri::False };
                 if *negated {
-                    tri_not(tri)
+                    Ok(tri_not(tri))
                 } else {
-                    tri
+                    Ok(tri)
                 }
             }
             Predicate::Exists { subquery, negated } => {
                 let matched = match eval_exists(engine, session, row, columns, subquery) {
                     Ok(v) => v,
-                    Err(_) => return Tri::False,
+                    Err(_) => return Ok(Tri::False),
                 };
                 let tri = if matched { Tri::True } else { Tri::False };
                 if *negated {
-                    tri_not(tri)
+                    Ok(tri_not(tri))
                 } else {
-                    tri
+                    Ok(tri)
                 }
             }
-            other => crate::where_filter::predicate_tri(row, columns, other, Some(session)),
+            Predicate::Expr(expr) => {
+                let ready = materialize_scalar_subqueries(engine, session, row, columns, expr)?;
+                match crate::expr::eval_expr(row, columns, &ready, Some(session)) {
+                    Ok(value) if value.is_empty() => Ok(Tri::Unknown),
+                    Ok(value) => Ok(if crate::expr::expr_is_truthy(&value) {
+                        Tri::True
+                    } else {
+                        Tri::False
+                    }),
+                    Err(_) => Ok(crate::where_filter::predicate_tri(
+                        row,
+                        columns,
+                        &Predicate::Expr(expr.clone()),
+                        Some(session),
+                    )),
+                }
+            }
+            other => Ok(crate::where_filter::predicate_tri(
+                row,
+                columns,
+                other,
+                Some(session),
+            )),
         },
         WhereFilter::And(parts) => {
             let mut saw_unknown = false;
             for part in parts {
-                match row_matches(engine, session, row, columns, part) {
-                    Tri::False => return Tri::False,
+                match row_matches(engine, session, row, columns, part)? {
+                    Tri::False => return Ok(Tri::False),
                     Tri::Unknown => saw_unknown = true,
                     Tri::True => {}
                 }
             }
             if saw_unknown {
-                Tri::Unknown
+                Ok(Tri::Unknown)
             } else {
-                Tri::True
+                Ok(Tri::True)
             }
         }
         WhereFilter::Or(parts) => {
             let mut saw_unknown = false;
             for part in parts {
-                match row_matches(engine, session, row, columns, part) {
-                    Tri::True => return Tri::True,
+                match row_matches(engine, session, row, columns, part)? {
+                    Tri::True => return Ok(Tri::True),
                     Tri::Unknown => saw_unknown = true,
                     Tri::False => {}
                 }
             }
             if saw_unknown {
-                Tri::Unknown
+                Ok(Tri::Unknown)
             } else {
-                Tri::False
+                Ok(Tri::False)
             }
         }
-        WhereFilter::Not(inner) => tri_not(row_matches(engine, session, row, columns, inner)),
+        WhereFilter::Not(inner) => Ok(tri_not(row_matches(engine, session, row, columns, inner)?)),
     }
 }
 
@@ -120,10 +182,7 @@ fn eval_in_subquery<E: StorageEngine>(
     column: &str,
     subquery: &Query,
 ) -> Result<bool, ExecError> {
-    let col_idx = outer_columns
-        .iter()
-        .position(|c| c.eq_ignore_ascii_case(column))
-        .ok_or_else(|| ExecError::Message(format!("unknown column '{column}'")))?;
+    let col_idx = crate::column_ref::resolve_column_index(outer_columns, column)?;
     let cell = row.get(col_idx).cloned().unwrap_or_default();
 
     if is_correlated(subquery, outer_columns) {
@@ -183,8 +242,9 @@ fn correlated_subquery_rows<E: StorageEngine>(
                     .position(|c| c.eq_ignore_ascii_case(inner_col));
                 match (oi, ii) {
                     (Some(o), Some(i)) => {
-                        outer_row.get(o).unwrap_or(&String::new())
-                            == inner.get(i).unwrap_or(&String::new())
+                        let left = outer_row.get(o).map(String::as_str).unwrap_or("");
+                        let right = inner.get(i).map(String::as_str).unwrap_or("");
+                        !left.is_empty() && left == right
                     }
                     _ => false,
                 }
@@ -208,21 +268,47 @@ fn is_correlated(subquery: &Query, outer_columns: &[String]) -> bool {
     let SetExpr::Select(select) = subquery.body.as_ref() else {
         return false;
     };
-    let Some(where_expr) = select.selection.as_ref() else {
-        return false;
-    };
-    references_outer_columns(where_expr, outer_columns)
+    if select
+        .selection
+        .as_ref()
+        .is_some_and(|expr| references_outer_columns(expr, outer_columns))
+    {
+        return true;
+    }
+    select.projection.iter().any(|item| match item {
+        SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } => {
+            references_outer_columns(expr, outer_columns)
+        }
+        _ => false,
+    })
 }
 
 fn references_outer_columns(expr: &Expr, outer_columns: &[String]) -> bool {
     match expr {
         Expr::Identifier(id) => outer_columns
             .iter()
-            .any(|c| c.eq_ignore_ascii_case(&id.value)),
+            .any(|column| crate::column_ref::bare_column(column).eq_ignore_ascii_case(&id.value)),
+        Expr::CompoundIdentifier(parts) if parts.len() >= 2 => {
+            let bare = parts.last().map(|id| id.value.as_str()).unwrap_or("");
+            let qual = parts[parts.len() - 2].value.as_str();
+            outer_columns.iter().any(|column| {
+                crate::column_ref::bare_column(column).eq_ignore_ascii_case(bare)
+                    && column
+                        .rsplit_once('.')
+                        .map(|(stored, _)| {
+                            stored.eq_ignore_ascii_case(qual)
+                                || stored
+                                    .rsplit('.')
+                                    .next()
+                                    .is_some_and(|name| name.eq_ignore_ascii_case(qual))
+                        })
+                        .unwrap_or(true)
+            })
+        }
         Expr::CompoundIdentifier(parts) => parts.last().is_some_and(|id| {
-            outer_columns
-                .iter()
-                .any(|c| c.eq_ignore_ascii_case(&id.value))
+            outer_columns.iter().any(|column| {
+                crate::column_ref::bare_column(column).eq_ignore_ascii_case(&id.value)
+            })
         }),
         Expr::BinaryOp { left, right, .. } => {
             references_outer_columns(left, outer_columns)
@@ -320,15 +406,217 @@ pub(crate) fn eval_scalar_subquery<E: StorageEngine>(
     engine: &mut E,
     session: &mut Session,
     query: Query,
+    outer_row: &Row,
+    outer_columns: &[String],
 ) -> Result<String, ExecError> {
-    let (_cols, rows) = run_query(engine, session, query)?;
+    let rows = if is_correlated(&query, outer_columns) {
+        let rewritten =
+            substitute_outer_references(engine, session, outer_row, outer_columns, &query)?;
+        run_query(engine, session, rewritten)?.1
+    } else {
+        run_query(engine, session, query)?.1
+    };
     match rows.len() {
         0 => Ok(String::new()),
         1 => Ok(rows[0].first().cloned().unwrap_or_default()),
-        _ => Err(ExecError::Message(
-            "scalar subquery returned more than one row".into(),
-        )),
+        _ => Err(ExecError::Mysql {
+            code: 1242,
+            message: rusql_i18n::messages::sql_subquery_no_1_row(),
+        }),
     }
+}
+
+fn substitute_outer_references<E: StorageEngine>(
+    engine: &mut E,
+    session: &mut Session,
+    outer_row: &Row,
+    outer_columns: &[String],
+    query: &Query,
+) -> Result<Query, ExecError> {
+    let SetExpr::Select(select) = query.body.as_ref() else {
+        return Ok(query.clone());
+    };
+    let (inner_columns, inner_alias) = if let Some(from) = select.from.first() {
+        let (inner_columns, _) = scan_table_factor(engine, session, &from.relation)?;
+        let inner_alias = match &from.relation {
+            sqlparser::ast::TableFactor::Table { name, alias, .. } => alias
+                .as_ref()
+                .map(|alias| alias.name.value.clone())
+                .or_else(|| name.0.last().map(|ident| ident.value.clone())),
+            _ => None,
+        };
+        (inner_columns, inner_alias)
+    } else {
+        (Vec::new(), None)
+    };
+    let mut rewritten = query.clone();
+    let SetExpr::Select(select) = rewritten.body.as_mut() else {
+        return Ok(rewritten);
+    };
+    if let Some(selection) = select.selection.as_mut() {
+        *selection = substitute_expr(
+            selection,
+            outer_row,
+            outer_columns,
+            &inner_columns,
+            inner_alias.as_deref(),
+        );
+    }
+    for item in &mut select.projection {
+        match item {
+            SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } => {
+                *expr = substitute_expr(
+                    expr,
+                    outer_row,
+                    outer_columns,
+                    &inner_columns,
+                    inner_alias.as_deref(),
+                );
+            }
+            _ => {}
+        }
+    }
+    Ok(rewritten)
+}
+
+fn substitute_expr(
+    expr: &Expr,
+    outer_row: &Row,
+    outer_columns: &[String],
+    inner_columns: &[String],
+    inner_alias: Option<&str>,
+) -> Expr {
+    if let Some(value) = outer_literal(expr, outer_row, outer_columns, inner_columns, inner_alias) {
+        return value;
+    }
+    match expr {
+        Expr::BinaryOp { left, op, right } => Expr::BinaryOp {
+            left: Box::new(substitute_expr(
+                left,
+                outer_row,
+                outer_columns,
+                inner_columns,
+                inner_alias,
+            )),
+            op: op.clone(),
+            right: Box::new(substitute_expr(
+                right,
+                outer_row,
+                outer_columns,
+                inner_columns,
+                inner_alias,
+            )),
+        },
+        Expr::UnaryOp { op, expr } => Expr::UnaryOp {
+            op: *op,
+            expr: Box::new(substitute_expr(
+                expr,
+                outer_row,
+                outer_columns,
+                inner_columns,
+                inner_alias,
+            )),
+        },
+        Expr::Nested(inner) => Expr::Nested(Box::new(substitute_expr(
+            inner,
+            outer_row,
+            outer_columns,
+            inner_columns,
+            inner_alias,
+        ))),
+        Expr::IsNull(inner) => Expr::IsNull(Box::new(substitute_expr(
+            inner,
+            outer_row,
+            outer_columns,
+            inner_columns,
+            inner_alias,
+        ))),
+        Expr::IsNotNull(inner) => Expr::IsNotNull(Box::new(substitute_expr(
+            inner,
+            outer_row,
+            outer_columns,
+            inner_columns,
+            inner_alias,
+        ))),
+        Expr::Subquery(query) => {
+            let mut query = query.clone();
+            if let SetExpr::Select(select) = query.body.as_mut() {
+                if let Some(selection) = select.selection.as_mut() {
+                    *selection = substitute_expr(
+                        selection,
+                        outer_row,
+                        outer_columns,
+                        inner_columns,
+                        inner_alias,
+                    );
+                }
+                for item in &mut select.projection {
+                    if let SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } =
+                        item
+                    {
+                        *expr = substitute_expr(
+                            expr,
+                            outer_row,
+                            outer_columns,
+                            inner_columns,
+                            inner_alias,
+                        );
+                    }
+                }
+            }
+            Expr::Subquery(query)
+        }
+        other => other.clone(),
+    }
+}
+
+fn outer_literal(
+    expr: &Expr,
+    outer_row: &Row,
+    outer_columns: &[String],
+    inner_columns: &[String],
+    inner_alias: Option<&str>,
+) -> Option<Expr> {
+    let (qual, bare) = match expr {
+        Expr::Identifier(id) => (None, id.value.as_str()),
+        Expr::CompoundIdentifier(parts) if parts.len() >= 2 => (
+            Some(parts[parts.len() - 2].value.as_str()),
+            parts.last()?.value.as_str(),
+        ),
+        _ => return None,
+    };
+    if let Some(qual) = qual {
+        if inner_alias.is_some_and(|alias| alias.eq_ignore_ascii_case(qual)) {
+            return None;
+        }
+    } else if inner_columns
+        .iter()
+        .any(|column| column.eq_ignore_ascii_case(bare))
+    {
+        return None;
+    }
+    let index = outer_columns.iter().position(|column| {
+        crate::column_ref::bare_column(column).eq_ignore_ascii_case(bare)
+            && qual.map_or(true, |wanted| {
+                column.rsplit_once('.').is_some_and(|(stored, _)| {
+                    stored.eq_ignore_ascii_case(wanted)
+                        || stored
+                            .rsplit('.')
+                            .next()
+                            .is_some_and(|name| name.eq_ignore_ascii_case(wanted))
+                }) || !column.contains('.')
+            })
+    })?;
+    let cell = outer_row.get(index).map(String::as_str).unwrap_or("");
+    Some(Expr::Value(sqlparser::ast::Value::SingleQuotedString(
+        if cell.is_empty() {
+            return Some(Expr::Value(sqlparser::ast::Value::Null));
+        } else if cell == rusql_core::DISPLAY_EMPTY {
+            String::new()
+        } else {
+            crate::expr::sql_text(cell).to_string()
+        },
+    )))
 }
 
 pub(crate) fn select_from_subquery<E: StorageEngine>(
@@ -362,9 +650,80 @@ pub(crate) fn filter_inline_rows<E: StorageEngine>(
     }
 }
 
+fn expr_has_subquery(expr: &Expr) -> bool {
+    match expr {
+        Expr::Subquery(_) | Expr::Exists { .. } | Expr::InSubquery { .. } => true,
+        Expr::BinaryOp { left, right, .. } => expr_has_subquery(left) || expr_has_subquery(right),
+        Expr::UnaryOp { expr, .. }
+        | Expr::Nested(expr)
+        | Expr::IsNull(expr)
+        | Expr::IsNotNull(expr) => expr_has_subquery(expr),
+        Expr::Tuple(items) => items.iter().any(expr_has_subquery),
+        _ => false,
+    }
+}
+
+pub(crate) fn expr_contains_subquery(expr: &Expr) -> bool {
+    expr_has_subquery(expr)
+}
+
+pub(crate) fn materialize_scalar_subqueries<E: StorageEngine>(
+    engine: &mut E,
+    session: &mut Session,
+    row: &Row,
+    columns: &[String],
+    expr: &Expr,
+) -> Result<Expr, ExecError> {
+    match expr {
+        Expr::Subquery(query) => {
+            let value = eval_scalar_subquery(engine, session, *query.clone(), row, columns)?;
+            if value.is_empty() {
+                Ok(Expr::Value(sqlparser::ast::Value::Null))
+            } else if value == rusql_core::DISPLAY_EMPTY {
+                Ok(Expr::Value(sqlparser::ast::Value::SingleQuotedString(
+                    String::new(),
+                )))
+            } else {
+                Ok(Expr::Value(sqlparser::ast::Value::SingleQuotedString(
+                    crate::expr::sql_text(&value).to_string(),
+                )))
+            }
+        }
+        Expr::BinaryOp { left, op, right } => Ok(Expr::BinaryOp {
+            left: Box::new(materialize_scalar_subqueries(
+                engine, session, row, columns, left,
+            )?),
+            op: op.clone(),
+            right: Box::new(materialize_scalar_subqueries(
+                engine, session, row, columns, right,
+            )?),
+        }),
+        Expr::UnaryOp { op, expr } => Ok(Expr::UnaryOp {
+            op: *op,
+            expr: Box::new(materialize_scalar_subqueries(
+                engine, session, row, columns, expr,
+            )?),
+        }),
+        Expr::Nested(inner) => Ok(Expr::Nested(Box::new(materialize_scalar_subqueries(
+            engine, session, row, columns, inner,
+        )?))),
+        Expr::Tuple(items) => {
+            let mut ready = Vec::with_capacity(items.len());
+            for item in items {
+                ready.push(materialize_scalar_subqueries(
+                    engine, session, row, columns, item,
+                )?);
+            }
+            Ok(Expr::Tuple(ready))
+        }
+        other => Ok(other.clone()),
+    }
+}
+
 fn filter_has_subquery(filter: &WhereFilter) -> bool {
     match filter {
         WhereFilter::Pred(Predicate::InSubquery { .. } | Predicate::Exists { .. }) => true,
+        WhereFilter::Pred(Predicate::Expr(expr)) => expr_has_subquery(expr),
         WhereFilter::And(parts) | WhereFilter::Or(parts) => parts.iter().any(filter_has_subquery),
         WhereFilter::Not(inner) => filter_has_subquery(inner),
         _ => false,

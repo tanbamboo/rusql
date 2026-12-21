@@ -144,19 +144,43 @@ pub fn function_meta_from_stmt(s: &StoredProgramStmt) -> Option<&FunctionMeta> {
 fn parse_create_function(input: &str) -> Option<StoredProgramStmt> {
     let upper = input.to_ascii_uppercase();
     let returns_pos = upper.find(" RETURNS ")?;
-    let begin_pos = upper.find(" BEGIN")?;
+    let begin_pos = find_keyword_after(&upper, returns_pos, "BEGIN")?;
     let head = input.get(16..returns_pos)?.trim();
     let paren = head.find('(')?;
     let (schema, name) = split_qualified(strip_bt(&head[..paren]))?;
     let return_type = strip_function_characteristics(&input[returns_pos + 9..begin_pos]);
     let body = extract_body(input)?;
     let return_expr = extract_return_expr(&body)?;
+    let leading = body
+        .iter()
+        .filter(|stmt| !stmt.trim().to_ascii_uppercase().starts_with("RETURN"))
+        .cloned()
+        .collect();
     Some(StoredProgramStmt::CreateFunction(FunctionMeta {
         schema,
         name,
         return_type,
         return_expr,
+        body: leading,
+        deterministic: upper.contains(" DETERMINISTIC"),
     }))
+}
+
+fn find_keyword_after(upper: &str, from: usize, keyword: &str) -> Option<usize> {
+    let bytes = upper.as_bytes();
+    let mut i = from;
+    while i + keyword.len() <= upper.len() {
+        if upper[i..].starts_with(keyword) {
+            let before_ok = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
+            let after = i + keyword.len();
+            let after_ok = after == upper.len() || !bytes[after].is_ascii_alphanumeric();
+            if before_ok && after_ok {
+                return Some(i);
+            }
+        }
+        i += 1;
+    }
+    None
 }
 
 /// Drop DETERMINISTIC / SQL SECURITY clauses so mysql-diff CREATE FUNCTION can

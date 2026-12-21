@@ -14,23 +14,15 @@ pub(crate) fn hash_inner_join(
     right_rows: Vec<Row>,
     key: &JoinKey,
 ) -> Result<(Vec<String>, Vec<Row>), ExecError> {
-    let (left_col, right_col) = if side_matches(left, &key.left_qualifier)
-        && side_matches(right, &key.right_qualifier)
-    {
-        (&key.left_col, &key.right_col)
-    } else if side_matches(left, &key.right_qualifier) && side_matches(right, &key.left_qualifier) {
-        (&key.right_col, &key.left_col)
-    } else {
-        return Err(ExecError::Message(
-            "JOIN ON qualifiers do not match FROM tables".into(),
-        ));
-    };
-    let left_idx = column_index(left, left_col)?;
-    let right_idx = column_index(right, right_col)?;
+    let (left_idx, right_idx) = crate::join_key_indices(left, right, key)?;
 
     let mut buckets: HashMap<String, Vec<Row>> = HashMap::new();
     for row in &right_rows {
         let value = row.get(right_idx).cloned().unwrap_or_default();
+        // MySQL NULL does not equal NULL, so a NULL key matches no row.
+        if value.is_empty() {
+            continue;
+        }
         buckets.entry(value).or_default().push(row.clone());
     }
 
@@ -39,6 +31,9 @@ pub(crate) fn hash_inner_join(
     let mut out = Vec::new();
     for left_row in left_rows {
         let value = left_row.get(left_idx).cloned().unwrap_or_default();
+        if value.is_empty() {
+            continue;
+        }
         let Some(matches) = buckets.get(&value) else {
             continue;
         };
@@ -49,17 +44,6 @@ pub(crate) fn hash_inner_join(
         }
     }
     Ok((combined_columns, out))
-}
-
-fn side_matches(side: &JoinSide, qualifier: &str) -> bool {
-    side.alias.eq_ignore_ascii_case(qualifier) || side.table_name.eq_ignore_ascii_case(qualifier)
-}
-
-fn column_index(side: &JoinSide, column: &str) -> Result<usize, ExecError> {
-    side.columns
-        .iter()
-        .position(|name| name.eq_ignore_ascii_case(column))
-        .ok_or_else(|| ExecError::Message(format!("unknown column '{column}'")))
 }
 
 #[cfg(test)]

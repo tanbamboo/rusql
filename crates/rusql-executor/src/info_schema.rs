@@ -369,6 +369,28 @@ fn view_display_name(storage_key: &str) -> &str {
     storage_key.rsplit('.').next().unwrap_or(storage_key)
 }
 
+/// `INFORMATION_SCHEMA.ENGINES`. rusql stores rows in its own engine and reports InnoDB.
+pub fn scan_information_schema_engines() -> QueryResult {
+    QueryResult::Rows {
+        columns: vec![
+            "ENGINE".into(),
+            "SUPPORT".into(),
+            "COMMENT".into(),
+            "TRANSACTIONS".into(),
+            "XA".into(),
+            "SAVEPOINTS".into(),
+        ],
+        rows: vec![vec![
+            "InnoDB".into(),
+            "DEFAULT".into(),
+            "Supports transactions, row-level locking, and foreign keys".into(),
+            "YES".into(),
+            "YES".into(),
+            "YES".into(),
+        ]],
+    }
+}
+
 /// `INFORMATION_SCHEMA.PLUGINS`. InnoDB is active. Partitioning is not loaded.
 pub fn scan_information_schema_plugins() -> QueryResult {
     QueryResult::Rows {
@@ -1480,6 +1502,18 @@ pub fn is_mysql_user_table(storage_key: &str) -> bool {
     storage_key.eq_ignore_ascii_case("mysql.user")
 }
 
+/// `mysql.time_zone` storage key. The default MySQL 8 install leaves this table empty.
+pub fn is_mysql_time_zone_table(storage_key: &str) -> bool {
+    storage_key.eq_ignore_ascii_case("mysql.time_zone")
+}
+
+pub fn scan_mysql_time_zone() -> QueryResult {
+    QueryResult::Rows {
+        columns: vec!["Time_zone_id".into(), "Use_leap_seconds".into()],
+        rows: Vec::new(),
+    }
+}
+
 pub fn mysql_user_column_name(name: &str) -> Option<&'static str> {
     MYSQL_USER_COLUMNS
         .iter()
@@ -2001,6 +2035,7 @@ pub fn is_information_schema_table(name: &str) -> Option<&'static str> {
         t if t.eq_ignore_ascii_case("events") => "events",
         t if t.eq_ignore_ascii_case("processlist") => "processlist",
         t if t.eq_ignore_ascii_case("plugins") => "plugins",
+        t if t.eq_ignore_ascii_case("engines") => "engines",
         _ => return None,
     })
 }
@@ -2511,6 +2546,8 @@ mod tests {
             name: "f".into(),
             return_type: "INT".into(),
             return_expr: "1".into(),
+            body: Vec::new(),
+            deterministic: false,
         });
         match scan_information_schema_parameters(&session) {
             QueryResult::Rows { rows, .. } => {
@@ -3282,8 +3319,8 @@ mod tests {
             let plans = plan(&session, parse(sql).unwrap());
             let err = exec.execute(&mut session, &plans, None).unwrap_err();
             assert!(
-                matches!(err, ExecError::Storage(_)),
-                "{sql} must be Storage/1146, got {err:?}"
+                matches!(err, crate::ExecError::Mysql { code: 1109, .. }),
+                "{sql} must be errno 1109, got {err:?}"
             );
         }
 

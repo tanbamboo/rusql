@@ -57,12 +57,9 @@ pub fn indices_for_wildcard(
     wildcard_columns
         .iter()
         .map(|name| {
-            table_columns
-                .iter()
-                .position(|c| c.eq_ignore_ascii_case(name))
-                .ok_or_else(|| {
-                    ExecError::Message(format!("unknown column '{name}' in SELECT * expansion"))
-                })
+            crate::column_ref::resolve_column_index(table_columns, name).map_err(|_| {
+                ExecError::Message(format!("unknown column '{name}' in SELECT * expansion"))
+            })
         })
         .collect()
 }

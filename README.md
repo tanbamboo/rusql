@@ -157,7 +157,7 @@ A MySQL 8.0-compatible database written in Rust, built with [Harness Engineering
 
 ## Quick Start
 
-Download a build from the [v0.1.0-rc5 release](https://github.com/tanbamboo/rusql/releases/tag/v0.1.0-rc5). Every later `v*` tag gets the same archives: Linux x86_64, Linux aarch64, macOS Apple silicon, macOS Intel, Windows x64, and Windows ARM64. Linux archives are static. Check `SHA256SUMS`, unpack, and run `rusql-server` (`rusql-server.exe` on Windows) on port 3307. See [user-guide.md](docs/en/user-guide.md).
+Download a build from the [v0.1.0-rc5 release](https://github.com/tanbamboo/rusql/releases/tag/v0.1.0-rc5). Every later `v*` tag gets the same archives: Linux x86_64, Linux aarch64, macOS Apple silicon, macOS Intel, Windows x64, and Windows ARM64. Linux archives are static. Check `SHA256SUMS`, unpack, and run `rusql-server` (`rusql-server.exe` on Windows) on port 3307. See [user-guide.md](docs/en/user-guide.md). `GROUP BY 1`, `STR_TO_DATE`, `GROUP_CONCAT`, `FLUSH STATUS`, and `INSERT IGNORE` of `0000-00-00` follow the MySQL 8.0 checks in that guide.
 
 To build from source:
 

@@ -207,12 +207,37 @@ pub fn check_unique_indexes<E: StorageEngine>(
         if eq.iter().any(|(_, v)| v.is_empty()) {
             continue;
         }
-        let refs: Vec<(&str, &str)> = eq.iter().map(|(c, v)| (c.as_str(), v.as_str())).collect();
-        let Some(rows) = engine.scan_eq_prefix(table_key, &refs)? else {
-            continue;
+        let textual = def.columns.iter().any(|col| {
+            meta.columns
+                .iter()
+                .find(|c| c.name.eq_ignore_ascii_case(col))
+                .is_some_and(crate::column_uses_collation)
+        });
+        let rows = if textual {
+            engine.scan(table_key)?
+        } else {
+            let refs: Vec<(&str, &str)> =
+                eq.iter().map(|(c, v)| (c.as_str(), v.as_str())).collect();
+            let Some(rows) = engine.scan_eq_prefix(table_key, &refs)? else {
+                continue;
+            };
+            rows
         };
         for existing in rows {
             if skip_row.is_some_and(|s| s == &existing) {
+                continue;
+            }
+            let same = eq.iter().all(|(col, value)| {
+                let Some(idx) = meta
+                    .columns
+                    .iter()
+                    .position(|c| c.name.eq_ignore_ascii_case(col))
+                else {
+                    return false;
+                };
+                crate::pk_cells_equal(meta, idx, existing.get(idx), Some(value))
+            });
+            if !same {
                 continue;
             }
             let value = eq

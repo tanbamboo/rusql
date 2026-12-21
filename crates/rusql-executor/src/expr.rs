@@ -14,13 +14,24 @@ use sqlparser::ast::{
     BinaryOperator, CastKind, DataType, DateTimeField, Expr, Function, FunctionArg,
     FunctionArgExpr, FunctionArguments, ObjectName, TrimWhereField, Value,
 };
+use std::cell::RefCell;
 use std::collections::hash_map::RandomState;
+use std::collections::HashMap;
 use std::hash::{BuildHasher, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Mixes into each `UUID()` so two calls on one connection cannot collide.
 static UUID_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+thread_local! {
+    static DETERMINISTIC_FN_CACHE: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+}
+
+/// Drop per-statement caches of deterministic stored functions.
+pub(crate) fn clear_deterministic_function_cache() {
+    DETERMINISTIC_FN_CACHE.with(|cache| cache.borrow_mut().clear());
+}
 
 pub(crate) fn eval_expr(
     row: &Row,
@@ -40,15 +51,13 @@ pub(crate) fn eval_expr(
             }
             cell_value(row, columns, &id.value)
         }
-        Expr::CompoundIdentifier(parts) => {
+        Expr::CompoundIdentifier(_) => {
             if let Some(v) = eval_session_var(expr, session.map(|s| &s.session_vars))? {
                 return Ok(v);
             }
-            let name = parts
-                .last()
-                .map(|id| id.value.as_str())
+            let name = crate::column_ref::column_ref_name(expr)
                 .ok_or_else(|| ExecError::Message("empty compound identifier".into()))?;
-            cell_value(row, columns, name)
+            cell_value(row, columns, &name)
         }
         Expr::BinaryOp { left, op, right } => eval_binary(row, columns, left, op, right, session),
         Expr::UnaryOp {
@@ -87,6 +96,8 @@ pub(crate) fn eval_expr(
                 .map_err(|_| ExecError::Message("unary minus on non-numeric".into()))?;
             Ok((-n).to_string())
         }
+        Expr::Floor { expr, .. } => eval_floor_ceil(row, columns, expr, session, true),
+        Expr::Ceil { expr, .. } => eval_floor_ceil(row, columns, expr, session, false),
         Expr::Function(func) => eval_function(row, columns, func, session),
         Expr::Substring {
             expr,
@@ -215,12 +226,18 @@ pub(crate) fn eval_expr(
             pattern,
             escape_char,
         } => {
-            if *any || escape_char.is_some() {
-                return Err(ExecError::Message(
-                    "LIKE ANY and LIKE ESCAPE are not supported".into(),
-                ));
+            if *any {
+                return Err(ExecError::Message("LIKE ANY is not supported".into()));
             }
-            eval_like_expr(row, columns, expr, pattern, *negated, session)
+            eval_like_expr(
+                row,
+                columns,
+                expr,
+                pattern,
+                *negated,
+                escape_char.as_deref(),
+                session,
+            )
         }
         Expr::InList {
             expr,
@@ -233,6 +250,22 @@ pub(crate) fn eval_expr(
             low,
             high,
         } => eval_between(row, columns, expr, low, high, *negated, session),
+        Expr::Collate { expr, collation } => {
+            let name = collation
+                .0
+                .last()
+                .map(|part| part.value.clone())
+                .unwrap_or_default();
+            if !name.to_ascii_lowercase().starts_with("utf8mb4_")
+                && !name.eq_ignore_ascii_case("binary")
+            {
+                return Err(ExecError::Mysql {
+                    code: 1253,
+                    message: rusql_i18n::messages::sql_collation_charset_mismatch(&name, "utf8mb4"),
+                });
+            }
+            eval_expr(row, columns, expr, session)
+        }
         other => Err(ExecError::Message(format!(
             "unsupported expression: {other:?}"
         ))),
@@ -296,13 +329,33 @@ pub(crate) fn expr_output_name(expr: &Expr, alias: Option<&str>) -> Result<Strin
         | Expr::IsNotTrue(_)
         | Expr::IsNotFalse(_)
         | Expr::IsNotUnknown(_) => Ok(expr.to_string()),
-        Expr::Like { .. } | Expr::UnaryOp { .. } | Expr::Nested(_) | Expr::TypedString { .. } => {
-            Ok(expr.to_string())
-        }
-        other => Err(ExecError::Message(format!(
-            "unsupported SELECT expression: {other:?}"
-        ))),
+        Expr::Like { .. }
+        | Expr::UnaryOp { .. }
+        | Expr::Nested(_)
+        | Expr::TypedString { .. }
+        | Expr::Subquery(_)
+        | Expr::Exists { .. }
+        | Expr::InSubquery { .. } => Ok(expr.to_string()),
+        // MySQL names any other select expression with the expression text.
+        other => Ok(other.to_string()),
     }
+}
+
+/// MySQL hex literals are binary strings, and a numeric operator uses the
+/// big-endian integer value of those bytes. `x'3136' + 0` is 12598.
+fn eval_numeric_operand(
+    row: &Row,
+    columns: &[String],
+    expr: &Expr,
+    session: Option<&Session>,
+) -> Result<String, ExecError> {
+    if let Expr::Value(Value::HexStringLiteral(hex)) = expr {
+        let digits = hex.trim_start_matches("0x").trim_start_matches("0X");
+        if let Ok(n) = u128::from_str_radix(digits, 16) {
+            return Ok(n.to_string());
+        }
+    }
+    eval_expr(row, columns, expr, session)
 }
 
 fn eval_binary(
@@ -321,6 +374,49 @@ fn eval_binary(
             return json_unquote_value(&extracted);
         }
         return Ok(extracted);
+    }
+    if let (Expr::Tuple(left_items), Expr::Tuple(right_items)) = (left, right) {
+        if left_items.len() != right_items.len() {
+            return Err(ExecError::Message(
+                rusql_i18n::messages::sql_operand_columns(1),
+            ));
+        }
+        let mut saw_null = false;
+        let mut equal = true;
+        for (left_item, right_item) in left_items.iter().zip(right_items) {
+            let left_value = eval_expr(row, columns, left_item, session)?;
+            let right_value = eval_expr(row, columns, right_item, session)?;
+            if is_nullish(&left_value) || is_nullish(&right_value) {
+                if *op == BinaryOperator::Spaceship {
+                    if is_nullish(&left_value) != is_nullish(&right_value) {
+                        equal = false;
+                    }
+                } else {
+                    saw_null = true;
+                }
+                continue;
+            }
+            if compare_for_expr_collated(&left_value, &right_value) != 0 {
+                equal = false;
+            }
+        }
+        let result = match op {
+            BinaryOperator::Spaceship => Some(equal),
+            BinaryOperator::Eq if saw_null && equal => None,
+            BinaryOperator::Eq => Some(equal),
+            BinaryOperator::NotEq if saw_null && equal => None,
+            BinaryOperator::NotEq => Some(!equal),
+            _ => {
+                return Err(ExecError::Message(
+                    rusql_i18n::messages::sql_unsupported_row_comparison(),
+                ))
+            }
+        };
+        return Ok(match result {
+            Some(true) => "1".into(),
+            Some(false) => "0".into(),
+            None => String::new(),
+        });
     }
     if *op == BinaryOperator::StringConcat {
         let l = eval_expr(row, columns, left, session)?;
@@ -371,8 +467,18 @@ fn eval_binary(
             None => String::new(),
         });
     }
-    let l = eval_expr(row, columns, left, session)?;
-    let r = eval_expr(row, columns, right, session)?;
+    let l = eval_numeric_operand(row, columns, left, session)?;
+    let r = eval_numeric_operand(row, columns, right, session)?;
+    if *op == BinaryOperator::Spaceship {
+        let left_null = is_nullish(&l);
+        let right_null = is_nullish(&r);
+        let equal = match (left_null, right_null) {
+            (true, true) => true,
+            (true, false) | (false, true) => false,
+            (false, false) => compare_for_expr_collated(&l, &r) == 0,
+        };
+        return Ok(if equal { "1".into() } else { "0".into() });
+    }
     if matches!(
         op,
         BinaryOperator::Eq
@@ -385,7 +491,7 @@ fn eval_binary(
         if is_nullish(&l) || is_nullish(&r) {
             return Ok(String::new());
         }
-        let cmp = compare_for_expr(&l, &r);
+        let cmp = compare_select_values(left, right, &l, &r, columns, session);
         let result = match op {
             BinaryOperator::Eq => cmp == 0,
             BinaryOperator::NotEq => cmp != 0,
@@ -410,6 +516,7 @@ fn eval_binary(
         BinaryOperator::Plus => num_op(&l, &r, IntOp::Add, ScaleMode::Max),
         BinaryOperator::Minus => num_op(&l, &r, IntOp::Sub, ScaleMode::Max),
         BinaryOperator::Multiply => num_op(&l, &r, IntOp::Mul, ScaleMode::Sum),
+        BinaryOperator::Modulo => modulo_op(&l, &r),
         BinaryOperator::Divide => {
             let a: f64 = l
                 .parse()
@@ -418,7 +525,8 @@ fn eval_binary(
                 .parse()
                 .map_err(|_| ExecError::Message("divide non-numeric".into()))?;
             if b == 0.0 {
-                return Err(ExecError::Message("division by zero".into()));
+                // MySQL 8 returns NULL for division by zero in a SELECT.
+                return Ok(String::new());
             }
             Ok((a / b).to_string())
         }
@@ -440,6 +548,147 @@ pub(crate) fn compare_for_expr(left: &str, right: &str) -> i32 {
         };
     }
     match left.cmp(right) {
+        std::cmp::Ordering::Less => -1,
+        std::cmp::Ordering::Equal => 0,
+        std::cmp::Ordering::Greater => 1,
+    }
+}
+
+fn compare_select_values(
+    left_expr: &Expr,
+    right_expr: &Expr,
+    left: &str,
+    right: &str,
+    columns: &[String],
+    session: Option<&Session>,
+) -> i32 {
+    if expr_is_temporal(left_expr, columns, session)
+        || expr_is_temporal(right_expr, columns, session)
+    {
+        if let (Some(left_key), Some(right_key)) =
+            (temporal_compare_key(left), temporal_compare_key(right))
+        {
+            return match left_key.cmp(&right_key) {
+                std::cmp::Ordering::Less => -1,
+                std::cmp::Ordering::Equal => 0,
+                std::cmp::Ordering::Greater => 1,
+            };
+        }
+    }
+    compare_for_expr_collated(left, right)
+}
+
+fn expr_is_temporal(expr: &Expr, columns: &[String], session: Option<&Session>) -> bool {
+    match expr {
+        Expr::Nested(inner) => expr_is_temporal(inner, columns, session),
+        Expr::Cast { data_type, .. } => matches!(
+            data_type,
+            DataType::Date | DataType::Datetime(_) | DataType::Timestamp(_, _)
+        ),
+        Expr::Function(func) => {
+            let name = func
+                .name
+                .0
+                .last()
+                .map(|part| part.value.to_ascii_uppercase())
+                .unwrap_or_default();
+            matches!(name.as_str(), "STR_TO_DATE" | "DATE" | "TIMESTAMP")
+        }
+        Expr::Identifier(id) => column_is_temporal(&id.value, columns, session),
+        Expr::CompoundIdentifier(parts) => parts
+            .last()
+            .is_some_and(|id| column_is_temporal(&id.value, columns, session)),
+        _ => false,
+    }
+}
+
+fn column_is_temporal(name: &str, columns: &[String], session: Option<&Session>) -> bool {
+    let Some(session) = session else {
+        return false;
+    };
+    if !columns
+        .iter()
+        .any(|column| column.eq_ignore_ascii_case(name) || column.rsplit('.').next() == Some(name))
+    {
+        return false;
+    }
+    session.catalog.iter_tables().any(|table| {
+        table.columns.iter().any(|column| {
+            column.name.eq_ignore_ascii_case(name) && {
+                let kind = column.data_type.to_ascii_uppercase();
+                kind.starts_with("DATE")
+                    || kind.starts_with("DATETIME")
+                    || kind.starts_with("TIMESTAMP")
+            }
+        })
+    })
+}
+
+fn temporal_compare_key(value: &str) -> Option<String> {
+    let text = sql_text(value).trim();
+    let bytes = text.as_bytes();
+    let mut i = 0usize;
+    let year = take_temporal_digits(bytes, &mut i, 4)?;
+    let sep = *bytes.get(i)?;
+    if sep != b'-' && sep != b'/' {
+        return None;
+    }
+    i += 1;
+    let month = take_temporal_digits(bytes, &mut i, 2)?;
+    if bytes.get(i) != Some(&sep) {
+        return None;
+    }
+    i += 1;
+    let day = take_temporal_digits(bytes, &mut i, 2)?;
+    let mut hour = 0u32;
+    let mut minute = 0u32;
+    let mut second = 0u32;
+    if bytes.get(i) == Some(&b' ') {
+        i += 1;
+        hour = take_temporal_digits(bytes, &mut i, 2).unwrap_or(0);
+        if bytes.get(i) == Some(&b':') {
+            i += 1;
+            minute = take_temporal_digits(bytes, &mut i, 2).unwrap_or(0);
+            if bytes.get(i) == Some(&b':') {
+                i += 1;
+                second = take_temporal_digits(bytes, &mut i, 2).unwrap_or(0);
+            }
+        }
+    }
+    if !(1..=12).contains(&month) || day == 0 || day > 31 || hour > 23 || minute > 59 || second > 59
+    {
+        return None;
+    }
+    Some(format!(
+        "{year:04}{month:02}{day:02}{hour:02}{minute:02}{second:02}"
+    ))
+}
+
+fn take_temporal_digits(bytes: &[u8], i: &mut usize, max: usize) -> Option<u32> {
+    let start = *i;
+    while *i < bytes.len() && *i - start < max && bytes[*i].is_ascii_digit() {
+        *i += 1;
+    }
+    if *i == start {
+        None
+    } else {
+        std::str::from_utf8(&bytes[start..*i]).ok()?.parse().ok()
+    }
+}
+
+/// String comparison for SELECT expressions uses the connection collation.
+pub(crate) fn compare_for_expr_collated(left: &str, right: &str) -> i32 {
+    let left = sql_text(left);
+    let right = sql_text(right);
+    if let (Ok(a), Ok(b)) = (left.parse::<f64>(), right.parse::<f64>()) {
+        return match a.partial_cmp(&b) {
+            Some(std::cmp::Ordering::Less) => -1,
+            Some(std::cmp::Ordering::Equal) => 0,
+            Some(std::cmp::Ordering::Greater) => 1,
+            None => 0,
+        };
+    }
+    match rusql_core::Collation::Utf8Mb4_0900AiCi.compare(left, right) {
         std::cmp::Ordering::Less => -1,
         std::cmp::Ordering::Equal => 0,
         std::cmp::Ordering::Greater => 1,
@@ -485,7 +734,7 @@ fn eval_case(
             if is_nullish(&left) || is_nullish(&right) {
                 false
             } else {
-                compare_for_expr(&left, &right) == 0
+                compare_for_expr_collated(&left, &right) == 0
             }
         } else {
             is_truthy(&eval_expr(row, columns, cond, session)?)
@@ -557,6 +806,30 @@ fn num_op(l: &str, r: &str, op: IntOp, scale_mode: ScaleMode) -> Result<String, 
     Ok(format_scaled(value, scale))
 }
 
+fn modulo_op(left: &str, right: &str) -> Result<String, ExecError> {
+    let left = sql_text(left);
+    let right = sql_text(right);
+    if !left.contains('.') && !right.contains('.') {
+        if let (Ok(a), Ok(b)) = (left.trim().parse::<i128>(), right.trim().parse::<i128>()) {
+            if b == 0 {
+                return Ok(String::new());
+            }
+            return Ok((a % b).to_string());
+        }
+    }
+    let a: f64 = left
+        .parse()
+        .map_err(|_| ExecError::Message("arithmetic on non-numeric".into()))?;
+    let b: f64 = right
+        .parse()
+        .map_err(|_| ExecError::Message("arithmetic on non-numeric".into()))?;
+    if b == 0.0 {
+        return Ok(String::new());
+    }
+    let scale = decimal_scale(left).max(decimal_scale(right));
+    Ok(format_scaled(a % b, scale))
+}
+
 fn decimal_scale(text: &str) -> u32 {
     text.split_once('.')
         .map(|(_, frac)| frac.len() as u32)
@@ -589,6 +862,24 @@ fn eval_function(
         .ok_or_else(|| ExecError::Message("empty function name".into()))?;
     if let Some(sess) = session {
         if let Some(udf) = sess.catalog.get_function(&sess.database, raw_name) {
+            let no_args = match &func.args {
+                FunctionArguments::None => true,
+                FunctionArguments::List(list) => list.args.is_empty(),
+                FunctionArguments::Subquery(_) => false,
+            };
+            if udf.deterministic && no_args {
+                let key = format!("{}.{}", udf.schema, udf.name.to_ascii_lowercase());
+                if let Some(cached) =
+                    DETERMINISTIC_FN_CACHE.with(|cache| cache.borrow().get(&key).cloned())
+                {
+                    return Ok(cached);
+                }
+                let value = eval_user_function(row, columns, udf, session)?;
+                DETERMINISTIC_FN_CACHE.with(|cache| {
+                    cache.borrow_mut().insert(key, value.clone());
+                });
+                return Ok(value);
+            }
             return eval_user_function(row, columns, udf, session);
         }
     }
@@ -605,6 +896,18 @@ fn eval_function(
             }
             Ok((!bitwise_u64(&arg)?).to_string())
         }
+        "MOD" => {
+            let args = function_arg_exprs(func)?;
+            if args.len() != 2 {
+                return Err(ExecError::Message("MOD requires two arguments".into()));
+            }
+            let left = eval_expr(row, columns, args[0], session)?;
+            let right = eval_expr(row, columns, args[1], session)?;
+            if is_nullish(&left) || is_nullish(&right) {
+                return Ok(String::new());
+            }
+            modulo_op(&left, &right)
+        }
         "CONV" => eval_conv(row, columns, func, session),
         "ELT" => eval_elt(row, columns, func, session),
         "FIELD" => eval_field(row, columns, func, session),
@@ -620,6 +923,9 @@ fn eval_function(
         "DATE_SUB" | "SUBDATE" => eval_date_sub(row, columns, func, session),
         "DATEDIFF" => eval_datediff(row, columns, func, session),
         "DATE_FORMAT" => eval_date_format(row, columns, func, session),
+        "STR_TO_DATE" => eval_str_to_date(row, columns, func, session),
+        "FORMAT" => eval_format(row, columns, func, session),
+        "FIND_IN_SET" => eval_find_in_set(row, columns, func, session),
         "JSON_EXTRACT" => eval_json_extract(row, columns, func, session),
         "JSON_UNQUOTE" => eval_json_unquote(row, columns, func, session),
         "JSON_OBJECT" => eval_json_object(row, columns, func, session),
@@ -632,7 +938,69 @@ fn eval_function(
         "COALESCE" | "IFNULL" => eval_coalesce(row, columns, func, session),
         "NULLIF" => eval_nullif(row, columns, func, session),
         "NOW" | "CURRENT_TIMESTAMP" | "LOCALTIME" | "LOCALTIMESTAMP" => Ok(now_string(session)),
+        "BENCHMARK" => {
+            let args = function_arg_exprs(func)?;
+            if args.len() != 2 {
+                return Err(ExecError::Message(
+                    "BENCHMARK requires two arguments".into(),
+                ));
+            }
+            let _ = eval_expr(row, columns, args[1], session)?;
+            Ok("0".into())
+        }
+        "ABS" => {
+            let arg = single_arg(row, columns, func, session)?;
+            if is_nullish(&arg) {
+                return Ok(String::new());
+            }
+            let text = sql_text(&arg);
+            if let Some(digits) = text.strip_prefix('-') {
+                return Ok(digits.to_string());
+            }
+            Ok(text.to_string())
+        }
+        "FLOOR" => {
+            let arg = single_arg(row, columns, func, session)?;
+            floor_ceil_value(&arg, true)
+        }
+        "CEILING" | "CEIL" => {
+            let arg = single_arg(row, columns, func, session)?;
+            floor_ceil_value(&arg, false)
+        }
+        "SPACE" => {
+            let arg = single_arg(row, columns, func, session)?;
+            if is_nullish(&arg) {
+                return Ok(String::new());
+            }
+            let n: usize = sql_text(&arg).parse().unwrap_or(0);
+            if n == 0 {
+                Ok(rusql_core::DISPLAY_EMPTY.to_string())
+            } else {
+                Ok(" ".repeat(n))
+            }
+        }
+        "REPEAT" => {
+            let args = function_arg_exprs(func)?;
+            if args.len() != 2 {
+                return Err(ExecError::Message("REPEAT requires two arguments".into()));
+            }
+            let text = eval_expr(row, columns, args[0], session)?;
+            let count = eval_expr(row, columns, args[1], session)?;
+            if is_nullish(&text) || is_nullish(&count) {
+                return Ok(String::new());
+            }
+            let n: usize = sql_text(&count).parse().unwrap_or(0);
+            let repeated = sql_text(&text).repeat(n);
+            if repeated.is_empty() {
+                Ok(rusql_core::DISPLAY_EMPTY.to_string())
+            } else {
+                Ok(repeated)
+            }
+        }
         "HEX" => eval_hex(row, columns, func, session),
+        "UNHEX" => eval_unhex(row, columns, func, session),
+        "CHARSET" => eval_charset_or_collation(row, columns, func, session, true),
+        "COLLATION" => eval_charset_or_collation(row, columns, func, session, false),
         "STRCMP" => eval_strcmp(row, columns, func, session),
         "UNIX_TIMESTAMP" => eval_unix_timestamp(row, columns, func, session),
         "CURDATE" => Ok(curdate_string()),
@@ -782,7 +1150,47 @@ fn eval_function(
         "ST_Y" => eval_st_xy(row, columns, func, session, raw_name, false),
         "ST_LATITUDE" => eval_st_latlon(row, columns, func, session, raw_name, true),
         "ST_LONGITUDE" => eval_st_latlon(row, columns, func, session, raw_name, false),
-        other => Err(ExecError::Message(format!("unsupported function: {other}"))),
+        _ => {
+            let schema = session
+                .map(|sess| sess.database.as_str())
+                .filter(|schema| !schema.is_empty())
+                .unwrap_or("rusql");
+            let qualified = if func.name.0.len() > 1 {
+                func.name.to_string()
+            } else {
+                format!("{schema}.{raw_name}")
+            };
+            Err(ExecError::Mysql {
+                code: 1305,
+                message: rusql_i18n::messages::function_not_found(&qualified),
+            })
+        }
+    }
+}
+
+fn eval_floor_ceil(
+    row: &Row,
+    columns: &[String],
+    expr: &Expr,
+    session: Option<&Session>,
+    floor: bool,
+) -> Result<String, ExecError> {
+    let value = eval_expr(row, columns, expr, session)?;
+    floor_ceil_value(&value, floor)
+}
+
+fn floor_ceil_value(value: &str, floor: bool) -> Result<String, ExecError> {
+    if is_nullish(value) {
+        return Ok(String::new());
+    }
+    let number: f64 = sql_text(value)
+        .parse()
+        .map_err(|_| ExecError::Message("FLOOR/CEILING on non-numeric".into()))?;
+    let rounded = if floor { number.floor() } else { number.ceil() };
+    if rounded.fract() == 0.0 && rounded.abs() < i64::MAX as f64 {
+        Ok((rounded as i64).to_string())
+    } else {
+        Ok(rounded.to_string())
     }
 }
 
@@ -1626,6 +2034,199 @@ fn mysql_date_format(secs: u64, format: &str) -> Result<String, ExecError> {
     Ok(out)
 }
 
+fn eval_str_to_date(
+    row: &Row,
+    columns: &[String],
+    func: &Function,
+    session: Option<&Session>,
+) -> Result<String, ExecError> {
+    let args = function_args(row, columns, func, session)?;
+    if args.len() != 2 {
+        return Err(ExecError::Message(
+            "STR_TO_DATE requires two arguments".into(),
+        ));
+    }
+    if is_nullish(&args[0]) || is_nullish(&args[1]) {
+        return Ok(String::new());
+    }
+    Ok(str_to_date(&args[0], &args[1]).unwrap_or_default())
+}
+
+fn str_to_date(input: &str, format: &str) -> Option<String> {
+    let input = input.trim();
+    let mut chars = input.chars().peekable();
+    let fmt: Vec<char> = format.chars().collect();
+    let mut i = 0;
+    let mut year = None;
+    let mut month = None;
+    let mut day = None;
+    let mut hour = 0u32;
+    let mut minute = 0u32;
+    let mut second = 0u32;
+    let mut saw_time = false;
+    while i < fmt.len() {
+        if fmt[i] == '%' {
+            let spec = *fmt.get(i + 1)?;
+            i += 2;
+            match spec {
+                '%' => {
+                    if chars.next()? != '%' {
+                        return None;
+                    }
+                }
+                'Y' => year = Some(take_digits(&mut chars, 4)?),
+                'm' => month = Some(take_digits(&mut chars, 2)?),
+                'd' => day = Some(take_digits(&mut chars, 2)?),
+                'H' => {
+                    hour = take_digits(&mut chars, 2)?;
+                    saw_time = true;
+                }
+                'i' => {
+                    minute = take_digits(&mut chars, 2)?;
+                    saw_time = true;
+                }
+                's' => {
+                    second = take_digits(&mut chars, 2)?;
+                    saw_time = true;
+                }
+                _ => return None,
+            }
+        } else {
+            if chars.next()? != fmt[i] {
+                return None;
+            }
+            i += 1;
+        }
+    }
+    let year = year?;
+    let month = month?;
+    let day = day?;
+    if !(1..=12).contains(&month) || day == 0 || day > days_in_month(year, month) {
+        return None;
+    }
+    if hour > 23 || minute > 59 || second > 59 {
+        return None;
+    }
+    if saw_time {
+        Some(format!(
+            "{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}"
+        ))
+    } else {
+        Some(format!("{year:04}-{month:02}-{day:02}"))
+    }
+}
+
+fn take_digits(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, max: usize) -> Option<u32> {
+    let mut text = String::new();
+    while text.len() < max {
+        match chars.peek() {
+            Some(ch) if ch.is_ascii_digit() => {
+                text.push(*ch);
+                chars.next();
+            }
+            _ => break,
+        }
+    }
+    if text.is_empty() {
+        None
+    } else {
+        text.parse().ok()
+    }
+}
+
+fn days_in_month(year: u32, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        _ => 0,
+    }
+}
+
+fn eval_find_in_set(
+    row: &Row,
+    columns: &[String],
+    func: &Function,
+    session: Option<&Session>,
+) -> Result<String, ExecError> {
+    let args = function_args(row, columns, func, session)?;
+    if args.len() != 2 {
+        return Err(ExecError::Message(
+            "FIND_IN_SET requires two arguments".into(),
+        ));
+    }
+    if is_nullish(&args[0]) || is_nullish(&args[1]) {
+        return Ok(String::new());
+    }
+    let needle = if args[0] == rusql_core::DISPLAY_EMPTY {
+        ""
+    } else {
+        args[0].as_str()
+    };
+    let haystack = if args[1] == rusql_core::DISPLAY_EMPTY {
+        ""
+    } else {
+        args[1].as_str()
+    };
+    if haystack.is_empty() {
+        return Ok("0".into());
+    }
+    for (index, part) in haystack.split(',').enumerate() {
+        if part == needle {
+            return Ok((index + 1).to_string());
+        }
+    }
+    Ok("0".into())
+}
+
+fn eval_format(
+    row: &Row,
+    columns: &[String],
+    func: &Function,
+    session: Option<&Session>,
+) -> Result<String, ExecError> {
+    let args = function_args(row, columns, func, session)?;
+    if args.len() < 2 || args.len() > 3 {
+        return Err(ExecError::Message(
+            "FORMAT requires two or three arguments".into(),
+        ));
+    }
+    if args.iter().any(|arg| is_nullish(arg)) {
+        return Ok(String::new());
+    }
+    let value: f64 = args[0]
+        .parse()
+        .map_err(|_| ExecError::Message("FORMAT on non-numeric".into()))?;
+    let decimals: usize = args[1]
+        .parse()
+        .map_err(|_| ExecError::Message("FORMAT decimals must be an integer".into()))?;
+    let locale = args.get(2).map(String::as_str).unwrap_or("en_US");
+    let (thousands, decimal) = match locale {
+        "sk_SK" | "cs_CZ" | "de_DE" | "fr_FR" => (' ', ','),
+        _ => (',', '.'),
+    };
+    let negative = value.is_sign_negative() && value != 0.0;
+    let rounded = format!("{:.*}", decimals, value.abs());
+    let (whole, frac) = rounded.split_once('.').unwrap_or((rounded.as_str(), ""));
+    let mut grouped = String::new();
+    for (idx, ch) in whole.chars().rev().enumerate() {
+        if idx > 0 && idx % 3 == 0 {
+            grouped.push(thousands);
+        }
+        grouped.push(ch);
+    }
+    let mut out: String = grouped.chars().rev().collect();
+    if decimals > 0 {
+        out.push(decimal);
+        out.push_str(frac);
+    }
+    if negative {
+        out.insert(0, '-');
+    }
+    Ok(out)
+}
+
 fn parse_ymd_date(s: &str) -> Option<(i64, i64, i64)> {
     let (stamp, _) = datetime_stamp(s);
     if stamp.len() < 10 {
@@ -2015,12 +2616,40 @@ fn session_client_user(session: Option<&Session>) -> String {
     }
 }
 
+fn stmt_user_var_assign(stmt: &str) -> Option<String> {
+    let trimmed = stmt.trim().trim_end_matches(';').trim();
+    let rest = trimmed
+        .strip_prefix("SET ")
+        .or_else(|| trimmed.strip_prefix("set "))?;
+    Some(rest.trim().to_string())
+}
+
 fn eval_user_function(
     row: &Row,
     columns: &[String],
     func: &rusql_core::FunctionMeta,
     session: Option<&Session>,
 ) -> Result<String, ExecError> {
+    for stmt in &func.body {
+        if rusql_sql::parse(stmt).is_err() {
+            return Err(ExecError::Message(
+                "unsupported stored function statement".into(),
+            ));
+        }
+        // User-variable SET is applied by evaluating the assignment expression.
+        if let Some(assign) = stmt_user_var_assign(stmt) {
+            let assign_sql = format!("SELECT {assign}");
+            let parsed =
+                rusql_sql::parse(&assign_sql).map_err(|e| ExecError::Message(e.to_string()))?;
+            if let Some(sqlparser::ast::Statement::Query(query)) = parsed.into_iter().next() {
+                if let sqlparser::ast::SetExpr::Select(select) = query.body.as_ref() {
+                    if let sqlparser::ast::SelectItem::UnnamedExpr(expr) = &select.projection[0] {
+                        let _ = eval_expr(row, columns, expr, session)?;
+                    }
+                }
+            }
+        }
+    }
     let sql = format!("SELECT {}", func.return_expr);
     let stmt = rusql_sql::parse(&sql)
         .map_err(|e| ExecError::Message(e.to_string()))?
@@ -2428,6 +3057,7 @@ fn eval_like_expr(
     expr: &Expr,
     pattern: &Expr,
     negated: bool,
+    escape_char: Option<&str>,
     session: Option<&Session>,
 ) -> Result<String, ExecError> {
     let value = eval_expr(row, columns, expr, session)?;
@@ -2435,28 +3065,78 @@ fn eval_like_expr(
     if is_nullish(&value) || is_nullish(&pattern) {
         return Ok(String::new());
     }
-    let matched = like_percent(&value, &pattern);
+    let escape = like_escape(escape_char)?;
+    let matched = sql_like_match(
+        sql_text(&value),
+        sql_text(&pattern),
+        escape,
+        rusql_core::DEFAULT_COLLATION,
+    );
     let matched = if negated { !matched } else { matched };
     Ok(if matched { "1".into() } else { "0".into() })
 }
 
-/// `%` wildcard only, ASCII case-insensitive. `_` is a literal.
-fn like_percent(cell: &str, pattern: &str) -> bool {
-    let cell = cell.to_ascii_lowercase();
-    let pattern = pattern.to_ascii_lowercase();
-    if pattern == "%" {
-        return true;
+fn like_escape(escape_char: Option<&str>) -> Result<Option<char>, ExecError> {
+    match escape_char {
+        None if rusql_sql::no_backslash_escapes() => Ok(None),
+        None => Ok(Some('\\')),
+        Some(text)
+            if text.chars().count() > 1
+                || (text.is_empty() && rusql_sql::no_backslash_escapes()) =>
+        {
+            Err(ExecError::Mysql {
+                code: 1210,
+                message: rusql_i18n::messages::sql_wrong_arguments("ESCAPE"),
+            })
+        }
+        Some("") => Ok(None),
+        Some(text) => Ok(text.chars().next()),
     }
-    if let Some(middle) = pattern.strip_prefix('%').and_then(|s| s.strip_suffix('%')) {
-        return !middle.is_empty() && cell.contains(middle);
+}
+
+/// MySQL `LIKE`: `%` matches any sequence, `_` matches one character.
+pub(crate) fn sql_like_match(
+    cell: &str,
+    pattern: &str,
+    escape: Option<char>,
+    collation: rusql_core::Collation,
+) -> bool {
+    let cell: Vec<char> = cell.chars().collect();
+    let pattern: Vec<char> = pattern.chars().collect();
+    like_chars(&cell, &pattern, escape, collation)
+}
+
+fn like_chars(
+    cell: &[char],
+    pattern: &[char],
+    escape: Option<char>,
+    collation: rusql_core::Collation,
+) -> bool {
+    match pattern.split_first() {
+        None => cell.is_empty(),
+        Some((&ch, rest)) if escape == Some(ch) => match rest.split_first() {
+            Some((&lit, tail)) => {
+                !cell.is_empty()
+                    && like_char_eq(cell[0], lit, collation)
+                    && like_chars(&cell[1..], tail, escape, collation)
+            }
+            None => false,
+        },
+        Some((&'%', rest)) => {
+            like_chars(cell, rest, escape, collation)
+                || (!cell.is_empty() && like_chars(&cell[1..], pattern, escape, collation))
+        }
+        Some((&'_', rest)) => !cell.is_empty() && like_chars(&cell[1..], rest, escape, collation),
+        Some((&ch, rest)) => {
+            !cell.is_empty()
+                && like_char_eq(cell[0], ch, collation)
+                && like_chars(&cell[1..], rest, escape, collation)
+        }
     }
-    if let Some(prefix) = pattern.strip_suffix('%') {
-        return cell.starts_with(prefix);
-    }
-    if let Some(suffix) = pattern.strip_prefix('%') {
-        return cell.ends_with(suffix);
-    }
-    cell == pattern
+}
+
+fn like_char_eq(left: char, right: char, collation: rusql_core::Collation) -> bool {
+    left == right || collation.eq(&left.to_string(), &right.to_string())
 }
 
 fn eval_user_var_assign(
@@ -2492,12 +3172,13 @@ fn eval_between(
     session: Option<&Session>,
 ) -> Result<String, ExecError> {
     let value = eval_expr(row, columns, expr, session)?;
-    let low = eval_expr(row, columns, low, session)?;
-    let high = eval_expr(row, columns, high, session)?;
-    if is_nullish(&value) || is_nullish(&low) || is_nullish(&high) {
+    let low_value = eval_expr(row, columns, low, session)?;
+    let high_value = eval_expr(row, columns, high, session)?;
+    if is_nullish(&value) || is_nullish(&low_value) || is_nullish(&high_value) {
         return Ok(String::new());
     }
-    let matched = compare_for_expr(&value, &low) >= 0 && compare_for_expr(&value, &high) <= 0;
+    let matched = compare_select_values(expr, low, &value, &low_value, columns, session) >= 0
+        && compare_select_values(expr, high, &value, &high_value, columns, session) <= 0;
     let matched = if negated { !matched } else { matched };
     Ok(if matched { "1".into() } else { "0".into() })
 }
@@ -2801,10 +3482,7 @@ fn single_arg(
 }
 
 fn cell_value(row: &Row, columns: &[String], name: &str) -> Result<String, ExecError> {
-    let idx = columns
-        .iter()
-        .position(|c| c.eq_ignore_ascii_case(name))
-        .ok_or_else(|| ExecError::Message(format!("unknown column '{name}'")))?;
+    let idx = crate::column_ref::resolve_column_index(columns, name)?;
     Ok(row.get(idx).cloned().unwrap_or_default())
 }
 
@@ -2820,6 +3498,8 @@ fn value_to_string(v: &Value) -> Result<String, ExecError> {
             }
         }
         Value::HexStringLiteral(s) => Ok(s.clone()),
+        Value::Boolean(true) => Ok("1".into()),
+        Value::Boolean(false) => Ok("0".into()),
         other => Err(ExecError::Message(format!("unsupported value: {other:?}"))),
     }
 }
@@ -2902,7 +3582,7 @@ fn eval_field(
         return Ok("0".into());
     }
     for (i, candidate) in args.iter().enumerate().skip(1) {
-        if !is_nullish(candidate) && compare_for_expr(&args[0], candidate) == 0 {
+        if !is_nullish(candidate) && compare_for_expr_collated(&args[0], candidate) == 0 {
             return Ok(i.to_string());
         }
     }
@@ -2950,7 +3630,7 @@ fn eval_conv(
     Ok(text.to_ascii_uppercase())
 }
 
-fn sql_text(value: &str) -> &str {
+pub(crate) fn sql_text(value: &str) -> &str {
     if value == rusql_core::DISPLAY_EMPTY {
         ""
     } else {
@@ -3125,11 +3805,135 @@ fn eval_hex(
     if let Ok(n) = value.parse::<i64>() {
         return Ok(format!("{n:X}"));
     }
+    if let Ok(n) = value.parse::<u64>() {
+        return Ok(format!("{n:X}"));
+    }
     Ok(value
         .as_bytes()
         .iter()
         .map(|b| format!("{b:02X}"))
         .collect())
+}
+
+fn eval_unhex(
+    row: &Row,
+    columns: &[String],
+    func: &Function,
+    session: Option<&Session>,
+) -> Result<String, ExecError> {
+    let value = single_arg(row, columns, func, session)?;
+    if is_nullish(&value) {
+        return Ok(String::new());
+    }
+    let mut hex = sql_text(&value).to_string();
+    if hex.len() % 2 == 1 {
+        hex.insert(0, '0');
+    }
+    let mut out = Vec::with_capacity(hex.len() / 2);
+    let bytes = hex.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let pair = std::str::from_utf8(&bytes[i..i + 2]).unwrap_or("");
+        let Ok(byte) = u8::from_str_radix(pair, 16) else {
+            return Ok(String::new());
+        };
+        out.push(byte);
+        i += 2;
+    }
+    if out.is_empty() {
+        return Ok(rusql_core::DISPLAY_EMPTY.to_string());
+    }
+    Ok(String::from_utf8_lossy(&out).into_owned())
+}
+
+fn eval_charset_or_collation(
+    row: &Row,
+    columns: &[String],
+    func: &Function,
+    session: Option<&Session>,
+    charset: bool,
+) -> Result<String, ExecError> {
+    let arg = first_function_expr(func)?;
+    if let Some((cs, coll)) = column_charset(session, columns, arg) {
+        return Ok(if charset { cs } else { coll });
+    }
+    let value = eval_expr(row, columns, arg, session)?;
+    if is_nullish(&value) || value.parse::<f64>().is_ok() {
+        return Ok("binary".into());
+    }
+    if charset {
+        Ok("utf8mb4".into())
+    } else {
+        Ok(session
+            .and_then(|s| s.session_vars.get("collation_connection").cloned())
+            .unwrap_or_else(|| crate::session_var::COLLATION_CONNECTION.to_string()))
+    }
+}
+
+fn first_function_expr(func: &Function) -> Result<&Expr, ExecError> {
+    match &func.args {
+        FunctionArguments::List(list) => match list.args.first() {
+            Some(FunctionArg::Unnamed(FunctionArgExpr::Expr(expr))) => Ok(expr),
+            _ => Err(ExecError::Message("function missing argument".into())),
+        },
+        _ => Err(ExecError::Message("function missing argument".into())),
+    }
+}
+
+fn column_charset(
+    session: Option<&Session>,
+    columns: &[String],
+    arg: &Expr,
+) -> Option<(String, String)> {
+    let name = match arg {
+        Expr::Identifier(id) => id.value.as_str(),
+        Expr::CompoundIdentifier(parts) => parts.last()?.value.as_str(),
+        _ => return None,
+    };
+    if !columns.iter().any(|c| {
+        c.eq_ignore_ascii_case(name)
+            || c.rsplit('.')
+                .next()
+                .is_some_and(|b| b.eq_ignore_ascii_case(name))
+    }) {
+        return None;
+    }
+    let session = session?;
+    let col = session.catalog.table_names().find_map(|table| {
+        let in_db = table
+            .split_once('.')
+            .map(|(db, _)| db.eq_ignore_ascii_case(&session.database))
+            .unwrap_or(true);
+        if !in_db {
+            return None;
+        }
+        session.catalog.get_table(table).and_then(|meta| {
+            meta.columns
+                .iter()
+                .find(|c| c.name.eq_ignore_ascii_case(name))
+        })
+    })?;
+    let kind = col.data_type.to_ascii_uppercase();
+    if kind.starts_with("BINARY") || kind.starts_with("VARBINARY") || kind.contains("BLOB") {
+        return Some(("binary".into(), "binary".into()));
+    }
+    if kind.contains("CHAR")
+        || kind.contains("TEXT")
+        || kind.starts_with("ENUM")
+        || kind.starts_with("SET")
+    {
+        let coll = col
+            .collation
+            .map(|c| c.name().to_string())
+            .unwrap_or_else(|| crate::session_var::COLLATION_CONNECTION.to_string());
+        let coll = if kind.contains("BINARY") {
+            "utf8mb4_bin".into()
+        } else {
+            coll
+        };
+        return Some(("utf8mb4".into(), coll));
+    }
+    Some(("binary".into(), "binary".into()))
 }
 
 fn curdate_string() -> String {
@@ -4252,8 +5056,10 @@ mod tests {
     fn unknown_function_still_unsupported() {
         let err = eval_sql_err("SELECT NO_SUCH_FUNC('x')");
         assert!(
-            err.contains("unsupported function"),
-            "expected unsupported function, got {err}"
+            err.contains("FUNCTION")
+                && err.contains("NO_SUCH_FUNC")
+                && err.contains("does not exist"),
+            "expected missing function, got {err}"
         );
         assert_eq!(
             eval_sql("SELECT CONCAT('a', 'b') FROM t", vec![], &[]),

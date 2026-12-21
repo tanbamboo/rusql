@@ -426,12 +426,17 @@ pub fn encode_ok_for_client(client_caps: u32) -> Vec<u8> {
 /// MySQL SQLSTATE for a server errno. Unknown codes stay `HY000`.
 pub fn sqlstate_for_errno(code: u16) -> &'static str {
     match code {
-        1022 | 1048 | 1062 | 1169 | 1216 | 1217 | 1451 | 1452 | 1557 | 1586 => "23000",
-        1049 | 1046 | 1064 | 1065 | 1142 | 1227 | 1370 => "42000",
-        1051 | 1146 => "42S02",
+        1022 | 1048 | 1052 | 1062 | 1169 | 1216 | 1217 | 1451 | 1452 | 1557 | 1586 => "23000",
+        1049 | 1046 | 1064 | 1065 | 1067 | 1142 | 1166 | 1227 | 1231 | 1253 | 1305 | 1370 => {
+            "42000"
+        }
+        1051 | 1109 | 1146 => "42S02",
         1050 => "42S01",
         1054 => "42S22",
-        1055 | 1250 => "42000",
+        1055 | 1140 | 1176 | 1250 => "42000",
+        1172 => "42000",
+        1242 => "21000",
+        1264 => "22003",
         1292 => "22007",
         1210 => "HY000",
         1045 => "28000",
@@ -1051,6 +1056,18 @@ mod tests {
     use crate::packet::PacketWriter;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
+
+    #[test]
+    fn sqlstate_matches_mysql8_for_common_errors() {
+        assert_eq!(sqlstate_for_errno(1109), "42S02");
+        assert_eq!(sqlstate_for_errno(1067), "42000");
+        assert_eq!(sqlstate_for_errno(1231), "42000");
+        assert_eq!(sqlstate_for_errno(1305), "42000");
+        assert_eq!(sqlstate_for_errno(1264), "22003");
+        assert_eq!(sqlstate_for_errno(1292), "22007");
+        assert_eq!(sqlstate_for_errno(1146), "42S02");
+        assert_eq!(sqlstate_for_errno(1193), "HY000");
+    }
 
     #[test]
     fn initial_handshake_advertises_utf8mb4_charset() {

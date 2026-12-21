@@ -4,7 +4,7 @@
 |-------|-------|
 | Last updated | 2026-12-21 |
 | Branch | `cursor/mariadb-test-fixes-a19d` |
-| Next step | The 2026-12-21 MariaDB `mariadb-test` rerun is in `docs/en/reports/mariadb-test-fixes-2026-12-21.md`. `bool` and `bulk_replace` match. Remaining first stops are classified there and are MySQL 8.0 behavior or MariaDB harness statements. Re-run that 30-file slice after merge. `v0.1.0-rc5` is the current developer preview. `rusql-server --version` prints `0.1.0-rc5`. `VERSION()` stays `8.0.33-rusql`. The fundamental checklist is 97 match, 1 difference, 0 gap. The difference is `SHOW INDEX` cardinality. SQLTools and DataGrip can log in, browse objects, and show table records. `.github/workflows/release.yml` attaches binaries when the `v0.1.0-rc5` tag is pushed. **#362 (M209) and #363 (M210) stay open.** Ultimate MySQL 8.0 goal is **not** complete. |
+| Next step | The 2026-12-21 MariaDB `mariadb-test` rerun is in `docs/en/reports/mariadb-test-fixes-2026-12-21.md`. `select.test` continue-on-error now records 72 query failures. Remaining stops match MySQL 8.0 or MariaDB-only harness SQL, including `EXPLAIN EXTENDED`, MariaDB variables, invalid `DATE` comparisons, and zero-date inserts. Re-run the 30-file slice after merge. `v0.1.0-rc5` is the current developer preview. `rusql-server --version` prints `0.1.0-rc5`. `VERSION()` stays `8.0.33-rusql`. The fundamental checklist is 97 match, 1 difference, 0 gap. The difference is `SHOW INDEX` cardinality. SQLTools and DataGrip can log in, browse objects, and show table records. `.github/workflows/release.yml` attaches binaries when the `v0.1.0-rc5` tag is pushed. **#362 (M209) and #363 (M210) stay open.** Ultimate MySQL 8.0 goal is **not** complete. |
 
 ## Ultimate goal
 

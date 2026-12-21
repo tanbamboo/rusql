@@ -1640,6 +1640,7 @@ where
         };
     }
 
+    session.statement_sql = sql.to_string();
     if let Some(stmt) = try_parse_stored_program(sql) {
         if reject_read_only_write(stream, engine, &session.user).await? {
             return Ok(());
@@ -1722,6 +1723,18 @@ where
     }
 
     session.statement_sql = sql.to_string();
+    let sql_mode = session
+        .session_vars
+        .get("sql_mode")
+        .cloned()
+        .unwrap_or_else(|| {
+            "ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION".into()
+        });
+    rusql_sql::set_no_backslash_escapes(
+        sql_mode
+            .split(',')
+            .any(|mode| mode.trim().eq_ignore_ascii_case("NO_BACKSLASH_ESCAPES")),
+    );
     let statements = match parse_for_session(sql, &session.user, &session.host) {
         Ok(s) => s,
         Err(e) => {
@@ -2407,6 +2420,11 @@ where
             )
             .await
         }
+        FlushStatement::Status => {
+            let ok = ok_packet_for_client(0, session.last_insert_id, client_caps);
+            write_packets(stream, seq_start, &[ok]).await?;
+            Ok(())
+        }
         FlushStatement::Privileges => {
             let result = {
                 let mut store = privileges.write().await;
@@ -2727,6 +2745,9 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let err = match error {
+        ExecError::Message(m) if m.to_ascii_lowercase().contains("unknown column") => {
+            err_packet(1054, &m)
+        }
         ExecError::Message(m) => err_packet(1105, &m),
         ExecError::Mysql { code, message } => err_packet(code, &message),
         ExecError::SpSignal {
@@ -2734,6 +2755,9 @@ where
             sqlstate,
             message,
         } => err_packet_with_sqlstate(code, &sqlstate, &message),
+        ExecError::Storage(e) if e.to_string().contains("Duplicate entry") => {
+            err_packet(1062, &e.to_string())
+        }
         ExecError::Storage(e) => err_packet(1146, &e.to_string()),
     };
     write_packets(stream, 1, &[err]).await?;
@@ -2935,16 +2959,15 @@ mod auth_tests {
         live.quit().await;
 
         let mut admin = server.connect().await;
-        for sql in [
-            "FLUSH TABLES",
-            "FLUSH TABLES WITH READ LOCK",
-            "FLUSH HOSTS",
-            "FLUSH STATUS",
-        ] {
+        for sql in ["FLUSH TABLES", "FLUSH TABLES WITH READ LOCK", "FLUSH HOSTS"] {
             match admin.query(sql).await {
                 QueryResponse::Err { code: 1235, .. } => {}
                 other => panic!("{sql}: {other:?}"),
             }
+        }
+        match admin.query("FLUSH STATUS").await {
+            QueryResponse::Ok { .. } => {}
+            other => panic!("FLUSH STATUS: {other:?}"),
         }
         match admin.query("FLUSH NOT_A_REAL_OPTION").await {
             QueryResponse::Err { code: 1064, .. } => {}
@@ -5864,8 +5887,8 @@ mod tests {
             "SELECT * FROM information_schema.INNODB_METRICS",
         ] {
             match client.query(sql).await {
-                QueryResponse::Err { code: 1146, .. } => {}
-                other => panic!("{sql} must be errno 1146, got {other:?}"),
+                QueryResponse::Err { code: 1109, .. } => {}
+                other => panic!("{sql} must be errno 1109, got {other:?}"),
             }
         }
 
@@ -8329,7 +8352,7 @@ mod tests {
             client
                 .query("SELECT * FROM information_schema.NO_SUCH_IS_TABLE")
                 .await,
-            QueryResponse::Err { code: 1146, .. }
+            QueryResponse::Err { code: 1109, .. }
         ));
 
         client.quit().await;
@@ -8536,7 +8559,7 @@ mod tests {
             client
                 .query("SELECT * FROM information_schema.NO_SUCH_IS_TABLE")
                 .await,
-            QueryResponse::Err { code: 1146, .. }
+            QueryResponse::Err { code: 1109, .. }
         ));
 
         client.quit().await;

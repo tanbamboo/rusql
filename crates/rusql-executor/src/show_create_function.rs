@@ -62,8 +62,13 @@ fn function_row(meta: &FunctionMeta) -> Vec<String> {
 
 fn create_function_ddl(meta: &FunctionMeta) -> String {
     let name = meta.name.replace('`', "``");
+    let mut body = String::new();
+    for stmt in &meta.body {
+        body.push_str(stmt.trim().trim_end_matches(';'));
+        body.push_str("; ");
+    }
     format!(
-        "CREATE FUNCTION `{name}`() RETURNS {} BEGIN RETURN {}; END",
+        "CREATE FUNCTION `{name}`() RETURNS {} BEGIN {body}RETURN {}; END",
         meta.return_type, meta.return_expr
     )
 }
@@ -80,6 +85,8 @@ mod tests {
             name: name.into(),
             return_type: return_type.into(),
             return_expr: return_expr.into(),
+            body: Vec::new(),
+            deterministic: false,
         });
         session
     }

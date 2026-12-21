@@ -2,8 +2,8 @@
 
 use crate::info_schema;
 use crate::{
-    collect_insert_source_rows, object_name_to_string, resolve_object_storage_key,
-    unique_constraint_names_from_create, validate_foreign_keys, ExecError,
+    object_name_to_string, resolve_object_storage_key, unique_constraint_names_from_create,
+    validate_foreign_keys, ExecError,
 };
 use rusql_core::{table_storage_key, ColumnDef, PrivilegeStore, Session, TableMeta};
 use rusql_storage::{Row, StorageEngine};
@@ -48,9 +48,15 @@ pub fn execute_create_table<E: StorageEngine>(
                 None,
             )
         } else if let Some(query) = create.query.as_ref() {
-            let rows = collect_insert_source_rows(engine, session, Some(query), privileges)?;
+            let (source_columns, rows) = collect_insert_source(engine, session, query, privileges)?;
             let meta = if create.columns.is_empty() {
-                ctas_meta_inferred(create, &session.database, &rows, query)?
+                ctas_meta_inferred(
+                    create,
+                    &session.database,
+                    &rows,
+                    query,
+                    source_columns.as_deref(),
+                )?
             } else {
                 table_meta_from_create(create, &session.database)?
             };
@@ -148,8 +154,12 @@ fn ctas_meta_inferred(
     default_schema: &str,
     rows: &[Row],
     query: &sqlparser::ast::Query,
+    source_columns: Option<&[String]>,
 ) -> Result<TableMeta, ExecError> {
-    let column_names = ctas_column_names(query)?;
+    let column_names = match source_columns {
+        Some(columns) if query_has_wildcard(query) => columns.to_vec(),
+        _ => ctas_column_names(query)?,
+    };
     if column_names.is_empty() {
         return Err(ExecError::Message(
             rusql_i18n::messages::sql_create_table_as_select_no_columns(),
@@ -185,6 +195,37 @@ fn ctas_meta_inferred(
         temporary: false,
         comment: None,
     })
+}
+
+fn query_has_wildcard(query: &sqlparser::ast::Query) -> bool {
+    use sqlparser::ast::{SelectItem, SetExpr};
+    match query.body.as_ref() {
+        SetExpr::Select(select) => select.projection.iter().any(|item| {
+            matches!(
+                item,
+                SelectItem::Wildcard(_) | SelectItem::QualifiedWildcard(_, _)
+            )
+        }),
+        _ => false,
+    }
+}
+
+fn collect_insert_source<E: StorageEngine>(
+    engine: &mut E,
+    session: &mut Session,
+    query: &sqlparser::ast::Query,
+    privileges: &PrivilegeStore,
+) -> Result<(Option<Vec<String>>, Vec<Row>), ExecError> {
+    let result = crate::execute_one(
+        engine,
+        session,
+        &rusql_planner::Plan::Statement(sqlparser::ast::Statement::Query(Box::new(query.clone()))),
+        privileges,
+    )?;
+    match result {
+        crate::QueryResult::Rows { columns, rows } => Ok((Some(columns), rows)),
+        crate::QueryResult::Ok { .. } => Ok((None, vec![])),
+    }
 }
 
 fn ctas_column_names(query: &sqlparser::ast::Query) -> Result<Vec<String>, ExecError> {

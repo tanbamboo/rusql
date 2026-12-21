@@ -160,6 +160,18 @@ pub trait StorageEngine: Send + Sync {
         table: &str,
         column: rusql_core::ColumnDef,
     ) -> Result<(), StorageError>;
+    /// Move `column` to `position` (0 = FIRST). Used by `ADD COLUMN ... FIRST/AFTER`.
+    fn move_column(
+        &mut self,
+        table: &str,
+        column: &str,
+        position: usize,
+    ) -> Result<(), StorageError> {
+        let _ = (table, column, position);
+        Err(StorageError::Message(
+            "column reorder is not stored by this engine".into(),
+        ))
+    }
     /// Update next AUTO_INCREMENT counter for a table.
     fn set_auto_increment(&mut self, table: &str, next: u64) -> Result<(), StorageError>;
     /// Store `ANALYZE TABLE` stats on the catalog row (M204).
@@ -1225,11 +1237,58 @@ impl StorageEngine for HeapEngine {
                 column.name
             )));
         }
+        let auto_increment = column.auto_increment;
         let fill = column_default_fill(&column);
         meta.columns.push(column);
         if let Some(rows) = self.tables.get_mut(table) {
+            if auto_increment {
+                for (index, row) in rows.iter_mut().enumerate() {
+                    row.push((index as u64 + 1).to_string());
+                }
+                meta.auto_increment_next = Some(rows.len() as u64 + 1);
+            } else {
+                for row in rows.iter_mut() {
+                    row.push(fill.clone());
+                }
+            }
+        } else if auto_increment {
+            meta.auto_increment_next = Some(1);
+        }
+        Ok(())
+    }
+
+    fn move_column(
+        &mut self,
+        table: &str,
+        column: &str,
+        position: usize,
+    ) -> Result<(), StorageError> {
+        let meta = self
+            .meta
+            .get_mut(table)
+            .ok_or_else(|| StorageError::table_not_found(table))?;
+        let from = meta
+            .columns
+            .iter()
+            .position(|c| c.name.eq_ignore_ascii_case(column))
+            .ok_or_else(|| StorageError::Message(format!("unknown column '{column}'")))?;
+        if position >= meta.columns.len() {
+            return Err(StorageError::Message(format!(
+                "column position {position} is out of range"
+            )));
+        }
+        if from == position {
+            return Ok(());
+        }
+        let col = meta.columns.remove(from);
+        meta.columns.insert(position, col);
+        if let Some(rows) = self.tables.get_mut(table) {
             for row in rows.iter_mut() {
-                row.push(fill.clone());
+                if from < row.len() {
+                    let value = row.remove(from);
+                    let dest = position.min(row.len());
+                    row.insert(dest, value);
+                }
             }
         }
         Ok(())

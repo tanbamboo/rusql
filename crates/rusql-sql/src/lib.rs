@@ -140,8 +140,19 @@ impl SqlError {
     }
 }
 
+/// sqlparser's default recursion budget is 50, which rejects nested `SELECT`
+/// levels that MySQL 8 still accepts. MySQL returns errno 1473 above its own
+/// limit; the executor applies that check after a successful parse.
+const MYSQL_PARSER_RECURSION_LIMIT: usize = 1024;
+
 fn parse_dialect(sql: &str) -> Result<Vec<Statement>, SqlError> {
-    let mut stmts = Parser::parse_sql(&MySqlDialect {}, sql)
+    let dialect = MySqlDialect {};
+    let mut parser = Parser::new(&dialect)
+        .with_recursion_limit(MYSQL_PARSER_RECURSION_LIMIT)
+        .try_with_sql(sql)
+        .map_err(|err| SqlError::from_parse_err(sql, err))?;
+    let mut stmts = parser
+        .parse_statements()
         .map_err(|err| SqlError::from_parse_err(sql, err))?;
     named_window::inline(&mut stmts);
     Ok(stmts)
@@ -222,7 +233,7 @@ fn identified_by_end(lower: &str, i: usize) -> Option<usize> {
         return None;
     }
     const WORD: &str = "identified";
-    if lower.len() < i + WORD.len() || &lower[i..i + WORD.len()] != WORD {
+    if lower.get(i..i + WORD.len()) != Some(WORD) {
         return None;
     }
     let mut j = i + WORD.len();
@@ -233,7 +244,7 @@ fn identified_by_end(lower: &str, i: usize) -> Option<usize> {
         j += 1;
     }
     const BY: &str = "by";
-    if lower.len() < j + BY.len() || &lower[j..j + BY.len()] != BY {
+    if lower.get(j..j + BY.len()) != Some(BY) {
         return None;
     }
     let end = j + BY.len();
@@ -276,11 +287,19 @@ fn number_after(text: &str, tag: &str) -> Option<u32> {
     digits.parse().ok()
 }
 
+/// Numeric MySQL version used for `/*!##### ... */`. Matches `8.0.33-rusql`.
+const MYSQL_COMMENT_VERSION: u32 = 80033;
+
 /// Parse a SQL string into AST statements (MySQL dialect).
 pub fn parse(sql: &str) -> Result<Vec<Statement>, SqlError> {
     fulltext::reset_create_index_fulltext();
     UPDATE_IGNORE.with(|flag| flag.set(false));
     INDEX_COMMENTS.with(|slot| slot.borrow_mut().clear());
+    TABLE_AUTO_INCREMENT.with(|slot| slot.set(None));
+    SELECT_INTO_VARS.with(|slot| slot.borrow_mut().clear());
+    WITH_ROLLUP.with(|flag| flag.set(false));
+    let sql = rewrite_mysql_comments(sql);
+    let sql = sql.as_str();
     if let Some(err) = try_reject_plugin(sql) {
         return Err(err);
     }
@@ -382,7 +401,1212 @@ pub fn parse(sql: &str) -> Result<Vec<Statement>, SqlError> {
     }
     let sql = rewrite_index_prefix(&sql).unwrap_or(sql);
     let sql = rewrite_binary_introducer(&sql).unwrap_or(sql);
+    let sql = rewrite_mod_operator(&sql).unwrap_or(sql);
+    let sql = rewrite_lock_table(&sql).unwrap_or(sql);
+    let sql = rewrite_float_display(&sql).unwrap_or(sql);
+    let sql = rewrite_decimal_unsigned(&sql).unwrap_or(sql);
+    let sql = rewrite_column_key(&sql).unwrap_or(sql);
+    let sql = rewrite_table_auto_increment(&sql).unwrap_or(sql);
+    let sql = rewrite_mysql_table_options(&sql).unwrap_or(sql);
+    let sql = rewrite_select_modifiers(&sql).unwrap_or(sql);
+    let sql = rewrite_straight_join(&sql).unwrap_or(sql);
+    let sql = rewrite_cross_join_on(&sql).unwrap_or(sql);
+    let sql = rewrite_join_on_chain(&sql).unwrap_or(sql);
+    let sql = rewrite_parenthesized_comma_join(&sql).unwrap_or(sql);
+    let sql = rewrite_select_into_vars(&sql).unwrap_or(sql);
+    let sql = rewrite_row_constructor(&sql).unwrap_or(sql);
+    let sql = rewrite_repeated_select_quantifier(&sql).unwrap_or(sql);
+    if do_default_is_parse_error(&sql) {
+        return Err(SqlError::Parse(rusql_i18n::messages::sql_syntax_error(
+            "", 1,
+        )));
+    }
+    let sql = rewrite_do_statement(&sql).unwrap_or(sql);
+    let sql = rewrite_enable_keys(&sql).unwrap_or(sql);
+    let sql = rewrite_show_local_variables(&sql).unwrap_or(sql);
+    let sql = rewrite_view_algorithm(&sql).unwrap_or(sql);
+    let sql = rewrite_bit_literals(&sql).unwrap_or(sql);
+    let sql = rewrite_mysql_string_literals(&sql).unwrap_or(sql);
+    let sql = rewrite_escape_hex(&sql).unwrap_or(sql);
+    let sql = rewrite_with_rollup(&sql).unwrap_or(sql);
+    if password_call_is_parse_error(&sql) {
+        return Err(SqlError::Parse(rusql_i18n::messages::sql_syntax_error(
+            "(", 1,
+        )));
+    }
     parse_dialect(&sql)
+}
+
+/// MySQL 8 removed `PASSWORD()`. A call is a parse error.
+fn password_call_is_parse_error(sql: &str) -> bool {
+    let lower = sql.to_ascii_lowercase();
+    let bytes = sql.as_bytes();
+    let mut i = 0;
+    while let Some(at) = lower[i..].find("password") {
+        let start = i + at;
+        let end = start + "password".len();
+        let before_ok = start == 0 || !is_sql_ident_byte(bytes[start - 1]);
+        let after = sql[end..].trim_start();
+        if before_ok && after.starts_with('(') {
+            return true;
+        }
+        i = end;
+    }
+    false
+}
+
+/// MySQL accepts a parenthesized comma join, such as `(t3,t4)`.
+fn rewrite_parenthesized_comma_join(sql: &str) -> Option<String> {
+    let bytes = sql.as_bytes();
+    let mut out = String::with_capacity(sql.len() + 16);
+    let mut i = 0;
+    let mut changed = false;
+    while i < sql.len() {
+        if matches!(bytes.get(i), Some(b'\'' | b'"' | b'`')) {
+            let end = end_sql_quoted(sql, i);
+            out.push_str(&sql[i..end]);
+            i = end;
+            continue;
+        }
+        if bytes[i] == b'(' && paren_follows_join_or_from(sql, i) {
+            if let Some(end) = matching_paren(sql, i) {
+                let inner = &sql[i + 1..end];
+                let inner_lower = inner.to_ascii_lowercase();
+                if !inner_lower.contains("select")
+                    && !inner_lower.contains("values")
+                    && !inner_lower.trim_start().starts_with("row")
+                    && inner.contains(',')
+                {
+                    out.push('(');
+                    out.push_str(&rewrite_top_level_commas(inner));
+                    out.push(')');
+                    i = end + 1;
+                    changed = true;
+                    continue;
+                }
+            }
+        }
+        let ch = sql[i..].chars().next()?;
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    changed.then_some(out)
+}
+
+fn paren_follows_join_or_from(sql: &str, open: usize) -> bool {
+    let before = sql[..open].trim_end();
+    let upper = before.to_ascii_uppercase();
+    upper.ends_with("JOIN") || upper.ends_with("FROM")
+}
+
+fn rewrite_top_level_commas(inner: &str) -> String {
+    let bytes = inner.as_bytes();
+    let mut out = String::new();
+    let mut depth = 0;
+    let mut i = 0;
+    while i < inner.len() {
+        if matches!(bytes.get(i), Some(b'\'' | b'"' | b'`')) {
+            let end = end_sql_quoted(inner, i);
+            out.push_str(&inner[i..end]);
+            i = end;
+            continue;
+        }
+        match bytes[i] {
+            b'(' => {
+                depth += 1;
+                out.push('(');
+            }
+            b')' => {
+                depth -= 1;
+                out.push(')');
+            }
+            b',' if depth == 0 => out.push_str(" INNER JOIN "),
+            other => out.push(other as char),
+        }
+        i += 1;
+    }
+    out
+}
+
+thread_local! {
+    static NO_BACKSLASH_ESCAPES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Record whether this parse should treat backslash as an ordinary character.
+pub fn set_no_backslash_escapes(enabled: bool) {
+    NO_BACKSLASH_ESCAPES.with(|flag| flag.set(enabled));
+}
+
+/// Whether the current parse uses `NO_BACKSLASH_ESCAPES`.
+pub fn no_backslash_escapes() -> bool {
+    NO_BACKSLASH_ESCAPES.with(|flag| flag.get())
+}
+
+/// Make sqlparser keep the MySQL string value.
+///
+/// MySQL keeps the backslash in `\%` and `\_`, and drops it before any other
+/// unrecognized escape. sqlparser drops every unrecognized backslash, and it
+/// also turns `\a` and `\f` into control characters. `NO_BACKSLASH_ESCAPES`
+/// keeps every backslash.
+fn rewrite_mysql_string_literals(sql: &str) -> Option<String> {
+    let no_backslash = no_backslash_escapes();
+    let bytes = sql.as_bytes();
+    let mut out = String::with_capacity(sql.len() + 8);
+    let mut i = 0;
+    let mut changed = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'\'' || b == b'"' {
+            let quote = b;
+            out.push(b as char);
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                    let next = bytes[i + 1];
+                    if no_backslash {
+                        out.push('\\');
+                        out.push('\\');
+                        changed = true;
+                        i += 1;
+                        continue;
+                    }
+                    if matches!(next, b'%' | b'_') {
+                        out.push('\\');
+                        out.push('\\');
+                        out.push(next as char);
+                        changed = true;
+                        i += 2;
+                        continue;
+                    }
+                    if matches!(
+                        next,
+                        b'0' | b'\'' | b'"' | b'b' | b'n' | b'r' | b't' | b'Z' | b'\\'
+                    ) {
+                        out.push('\\');
+                        out.push(next as char);
+                        i += 2;
+                        continue;
+                    }
+                    // MySQL drops the backslash and keeps the next character.
+                    out.push(next as char);
+                    changed = true;
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == quote {
+                    out.push(quote as char);
+                    if bytes.get(i + 1) == Some(&quote) {
+                        out.push(quote as char);
+                        i += 2;
+                        continue;
+                    }
+                    i += 1;
+                    break;
+                }
+                let ch = sql[i..].chars().next().unwrap();
+                out.push(ch);
+                i += ch.len_utf8();
+            }
+            continue;
+        }
+        if b == b'`' {
+            let end = end_sql_quoted(sql, i);
+            out.push_str(&sql[i..end]);
+            i = end;
+            continue;
+        }
+        let ch = sql[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    changed.then_some(out)
+}
+
+thread_local! {
+    static WITH_ROLLUP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the last parsed statement ended with `WITH ROLLUP`.
+pub fn take_with_rollup() -> bool {
+    WITH_ROLLUP.with(|flag| flag.replace(false))
+}
+
+fn rewrite_with_rollup(sql: &str) -> Option<String> {
+    let trimmed = sql.trim().trim_end_matches(';');
+    let upper = trimmed.to_ascii_uppercase();
+    let at = upper.rfind(" WITH ROLLUP")?;
+    if upper[at + " WITH ROLLUP".len()..]
+        .chars()
+        .any(|ch| !ch.is_whitespace())
+    {
+        return None;
+    }
+    WITH_ROLLUP.with(|flag| flag.set(true));
+    Some(trimmed[..at].to_string())
+}
+
+/// MySQL accepts a column-level `KEY`, which means `PRIMARY KEY`.
+fn rewrite_column_key(sql: &str) -> Option<String> {
+    let upper = sql.to_ascii_uppercase();
+    if !upper.contains("CREATE TABLE") || !upper.contains(" KEY") {
+        return None;
+    }
+    let bytes = sql.as_bytes();
+    let mut out = String::with_capacity(sql.len() + 16);
+    let mut i = 0;
+    let mut changed = false;
+    while i < bytes.len() {
+        if matches!(bytes[i], b'\'' | b'"' | b'`') {
+            let end = end_sql_quoted(sql, i);
+            out.push_str(&sql[i..end]);
+            i = end;
+            continue;
+        }
+        if upper[i..].starts_with("KEY")
+            && (i == 0 || !is_sql_ident_byte(bytes[i - 1]))
+            && !bytes.get(i + 3).is_some_and(|b| is_sql_ident_byte(*b))
+        {
+            let prev = out.trim_end();
+            let prev_word = prev
+                .rsplit(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+                .next()
+                .unwrap_or("");
+            let already_qualified = matches!(
+                prev_word.to_ascii_uppercase().as_str(),
+                "PRIMARY" | "UNIQUE" | "FOREIGN" | "FULLTEXT" | "SPATIAL"
+            );
+            let next = sql[i + 3..].trim_start();
+            // Column-level KEY is followed by `,` or `)`. `KEY name (cols)` is an index.
+            if !already_qualified && (next.starts_with(',') || next.starts_with(')')) {
+                out.push_str("PRIMARY KEY");
+                changed = true;
+                i += 3;
+                continue;
+            }
+        }
+        let ch = sql[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    changed.then_some(out)
+}
+
+/// sqlparser rejects `ESCAPE 0x5c`. MySQL treats that hex literal as `\`.
+fn rewrite_escape_hex(sql: &str) -> Option<String> {
+    let lower = sql.to_ascii_lowercase();
+    let at = lower.find(" escape 0x")?;
+    let rest = &sql[at + " escape ".len()..];
+    let hex = rest
+        .chars()
+        .take_while(|ch| ch.is_ascii_hexdigit() || *ch == 'x' || *ch == 'X')
+        .collect::<String>();
+    let digits = hex.trim_start_matches("0x").trim_start_matches("0X");
+    let value = u8::from_str_radix(digits, 16).ok()?;
+    let escaped = match value {
+        b'\\' => "\\\\".to_string(),
+        b'\'' => "\\'".to_string(),
+        other => (other as char).to_string(),
+    };
+    let mut out = String::new();
+    out.push_str(&sql[..at]);
+    out.push_str(" ESCAPE '");
+    out.push_str(&escaped);
+    out.push('\'');
+    out.push_str(&sql[at + " escape ".len() + hex.len()..]);
+    Some(out)
+}
+
+/// MySQL `STRAIGHT_JOIN` between tables is an inner join with a fixed order.
+fn rewrite_straight_join(sql: &str) -> Option<String> {
+    let lower = sql.to_ascii_lowercase();
+    if !lower.contains("straight_join") {
+        return None;
+    }
+    let mut out = String::with_capacity(sql.len() + 8);
+    let bytes = sql.as_bytes();
+    let mut i = 0;
+    let mut changed = false;
+    while i < sql.len() {
+        if matches!(bytes.get(i), Some(b'\'' | b'"' | b'`')) {
+            let end = end_sql_quoted(sql, i);
+            out.push_str(&sql[i..end]);
+            i = end;
+            continue;
+        }
+        if lower[i..].starts_with("straight_join")
+            && (i == 0 || !is_sql_ident_byte(bytes[i - 1]))
+            && !bytes
+                .get(i + "straight_join".len())
+                .is_some_and(|b| is_sql_ident_byte(*b))
+        {
+            out.push_str("INNER JOIN");
+            i += "straight_join".len();
+            changed = true;
+            continue;
+        }
+        let ch = sql[i..].chars().next()?;
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    changed.then_some(out)
+}
+
+/// MySQL accepts `ON` after a `CROSS JOIN` table factor. sqlparser does not.
+fn rewrite_cross_join_on(sql: &str) -> Option<String> {
+    let lower = sql.to_ascii_lowercase();
+    if !lower.contains("cross join") {
+        return None;
+    }
+    let mut out = String::with_capacity(sql.len());
+    let bytes = sql.as_bytes();
+    let mut i = 0;
+    let mut changed = false;
+    while i < sql.len() {
+        if matches!(bytes.get(i), Some(b'\'' | b'"' | b'`')) {
+            let end = end_sql_quoted(sql, i);
+            out.push_str(&sql[i..end]);
+            i = end;
+            continue;
+        }
+        if keyword_at(sql, i, "cross join") && cross_join_factor_has_on(sql, i + "cross join".len())
+        {
+            out.push_str("INNER JOIN");
+            i += "cross join".len();
+            changed = true;
+            continue;
+        }
+        let ch = sql[i..].chars().next()?;
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    changed.then_some(out)
+}
+
+fn cross_join_factor_has_on(sql: &str, mut i: usize) -> bool {
+    let bytes = sql.as_bytes();
+    i = skip_sql_ws(sql, i);
+    if bytes.get(i) == Some(&b'(') {
+        let Some(end) = matching_paren(sql, i) else {
+            return false;
+        };
+        i = end + 1;
+    } else {
+        i = skip_table_factor(sql, i);
+    }
+    i = skip_sql_ws(sql, i);
+    if keyword_at(sql, i, "as") {
+        i = skip_sql_ws(sql, i + 2);
+        i = skip_table_factor(sql, i);
+        i = skip_sql_ws(sql, i);
+    } else if bytes
+        .get(i)
+        .is_some_and(|b| is_sql_ident_byte(*b) || *b == b'`')
+        && !keyword_at(sql, i, "on")
+        && !keyword_at(sql, i, "using")
+        && !keyword_at(sql, i, "where")
+    {
+        i = skip_sql_ws(sql, skip_table_factor(sql, i));
+    }
+    keyword_at(sql, i, "on")
+}
+
+/// MySQL binds each `ON` to the nearest join. A second `ON` belongs to the outer join.
+fn rewrite_join_on_chain(sql: &str) -> Option<String> {
+    let mut current = sql.to_string();
+    let mut changed = false;
+    for _ in 0..16 {
+        let Some(next) = rewrite_one_join_on_chain(&current) else {
+            break;
+        };
+        current = next;
+        changed = true;
+    }
+    changed.then_some(current)
+}
+
+fn rewrite_one_join_on_chain(sql: &str) -> Option<String> {
+    let bytes = sql.as_bytes();
+    let mut i = 0;
+    let mut depth = 0i32;
+    let mut joins: Vec<(i32, usize, bool, Option<usize>)> = Vec::new();
+    while i < sql.len() {
+        if matches!(bytes.get(i), Some(b'\'' | b'"' | b'`')) {
+            i = end_sql_quoted(sql, i);
+            continue;
+        }
+        match bytes[i] {
+            b'(' => depth += 1,
+            b')' => {
+                joins.retain(|mark| mark.0 < depth);
+                depth -= 1;
+            }
+            _ => {}
+        }
+        if let Some(join_len) = join_keyword_len(sql, i) {
+            let needs_on = !keyword_at(sql, i, "cross join") && !natural_join_at(sql, i);
+            joins.push((depth, i + join_len, needs_on, None));
+            i += join_len;
+            continue;
+        }
+        if keyword_at(sql, i, "on") || keyword_at(sql, i, "using") {
+            let cond_end = join_condition_end(sql, i);
+            if let Some(mark) = joins.iter_mut().rev().find(|mark| mark.0 == depth) {
+                if mark.2 && !mark.3.is_some() {
+                    mark.3 = Some(cond_end);
+                    i = cond_end;
+                    continue;
+                }
+            }
+            if let Some(outer) = joins
+                .iter()
+                .rev()
+                .find(|mark| mark.0 == depth && mark.2 && mark.3.is_none())
+            {
+                let start = skip_sql_ws(sql, outer.1);
+                let end = joins.iter().rev().find_map(|mark| mark.3).unwrap_or(i);
+                let mut out = String::with_capacity(sql.len() + 2);
+                out.push_str(&sql[..start]);
+                out.push('(');
+                out.push_str(sql[start..end].trim_end());
+                out.push(')');
+                out.push_str(&sql[end..]);
+                return Some(out);
+            }
+            i = cond_end;
+            continue;
+        }
+        let ch = sql[i..].chars().next()?;
+        i += ch.len_utf8();
+    }
+    None
+}
+
+fn join_keyword_len(sql: &str, i: usize) -> Option<usize> {
+    for word in [
+        "left outer join",
+        "right outer join",
+        "left join",
+        "right join",
+        "inner join",
+        "cross join",
+        "natural join",
+        "join",
+    ] {
+        if keyword_at(sql, i, word) {
+            return Some(word.len());
+        }
+    }
+    None
+}
+
+fn natural_join_at(sql: &str, i: usize) -> bool {
+    keyword_at(sql, i, "natural join")
+}
+
+fn join_condition_end(sql: &str, start: usize) -> usize {
+    let bytes = sql.as_bytes();
+    let mut i = if keyword_at(sql, start, "using") {
+        start + 5
+    } else {
+        start + 2
+    };
+    let mut depth = 0i32;
+    while i < sql.len() {
+        if matches!(bytes.get(i), Some(b'\'' | b'"' | b'`')) {
+            i = end_sql_quoted(sql, i);
+            continue;
+        }
+        match bytes[i] {
+            b'(' => depth += 1,
+            b')' => {
+                if depth == 0 {
+                    return i;
+                }
+                depth -= 1;
+            }
+            b',' if depth == 0 => return i,
+            _ => {}
+        }
+        if depth == 0
+            && (join_keyword_len(sql, i).is_some()
+                || keyword_at(sql, i, "on")
+                || keyword_at(sql, i, "using")
+                || keyword_at(sql, i, "where")
+                || keyword_at(sql, i, "group")
+                || keyword_at(sql, i, "having")
+                || keyword_at(sql, i, "order")
+                || keyword_at(sql, i, "limit")
+                || keyword_at(sql, i, "union")
+                || keyword_at(sql, i, "except")
+                || keyword_at(sql, i, "intersect"))
+        {
+            return i;
+        }
+        let ch = sql[i..].chars().next().unwrap_or('\u{FFFD}');
+        i += ch.len_utf8();
+    }
+    sql.len()
+}
+
+fn keyword_at(sql: &str, i: usize, word: &str) -> bool {
+    let bytes = sql.as_bytes();
+    if i > 0 && is_sql_ident_byte(bytes[i - 1]) {
+        return false;
+    }
+    let end = i + word.len();
+    if end > sql.len() || !sql.is_char_boundary(i) || !sql.is_char_boundary(end) {
+        return false;
+    }
+    if !sql[i..end].eq_ignore_ascii_case(word) {
+        return false;
+    }
+    bytes.get(end).map_or(true, |b| !is_sql_ident_byte(*b))
+}
+
+fn skip_sql_ws(sql: &str, mut i: usize) -> usize {
+    let bytes = sql.as_bytes();
+    while bytes.get(i).is_some_and(|b| b.is_ascii_whitespace()) {
+        i += 1;
+    }
+    i
+}
+
+fn skip_table_factor(sql: &str, mut i: usize) -> usize {
+    let bytes = sql.as_bytes();
+    if bytes.get(i) == Some(&b'`') {
+        return end_sql_quoted(sql, i);
+    }
+    while bytes
+        .get(i)
+        .is_some_and(|b| is_sql_ident_byte(*b) || *b == b'.')
+    {
+        i += 1;
+    }
+    i
+}
+
+/// `DO DEFAULT` is a MySQL parse error. Other `DO` expressions stay executable.
+fn do_default_is_parse_error(sql: &str) -> bool {
+    let trimmed = sql.trim().trim_end_matches(';').trim();
+    let upper = trimmed.to_ascii_uppercase();
+    upper == "DO DEFAULT" || upper.starts_with("DO DEFAULT ")
+}
+
+thread_local! {
+    static SELECT_INTO_VARS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// User variables named by the last parsed `SELECT ... INTO @a, @b`.
+pub fn take_select_into_vars() -> Vec<String> {
+    SELECT_INTO_VARS.with(|slot| std::mem::take(&mut *slot.borrow_mut()))
+}
+
+/// MySQL `ROW(a, b)` is a row constructor. sqlparser keeps it as a function call.
+fn rewrite_row_constructor(sql: &str) -> Option<String> {
+    let bytes = sql.as_bytes();
+    let mut out = String::with_capacity(sql.len());
+    let mut i = 0usize;
+    let mut changed = false;
+    let mut quote: Option<u8> = None;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            out.push(b as char);
+            if b == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'\'' || b == b'"' || b == b'`' {
+            quote = Some(b);
+            out.push(b as char);
+            i += 1;
+            continue;
+        }
+        if i + 4 <= bytes.len()
+            && bytes[i..i + 3].eq_ignore_ascii_case(b"ROW")
+            && bytes[i + 3] == b'('
+            && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'_')
+        {
+            let prev = sql[..i].trim_end();
+            let values_row = prev
+                .rsplit(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+                .next()
+                .is_some_and(|word| word.eq_ignore_ascii_case("VALUES"));
+            if !values_row {
+                out.push('(');
+                i += 4;
+                changed = true;
+                continue;
+            }
+        }
+        out.push(b as char);
+        i += 1;
+    }
+    changed.then_some(out)
+}
+
+/// sqlparser accepts `SELECT ... INTO` only as a table name, not `@variables`.
+fn rewrite_select_into_vars(sql: &str) -> Option<String> {
+    let lower = sql.to_ascii_lowercase();
+    let into_at = lower
+        .find(" into @")
+        .or_else(|| lower.find("\ninto @"))
+        .or_else(|| lower.find("\tinto @"))?;
+    // Keep the rewrite on the statement that contains this INTO.
+    let head = &sql[..into_at];
+    if !head.to_ascii_lowercase().contains("select") {
+        return None;
+    }
+    let rest = sql[into_at + " into ".len()..].trim_start();
+    let mut names = Vec::new();
+    let mut cursor = rest;
+    loop {
+        let cursor_trim = cursor.trim_start();
+        if !cursor_trim.starts_with('@') {
+            return None;
+        }
+        let name_len = cursor_trim[1..]
+            .char_indices()
+            .find(|(_, ch)| !ch.is_ascii_alphanumeric() && *ch != '_' && *ch != '$')
+            .map(|(idx, _)| idx + 1)
+            .unwrap_or(cursor_trim.len());
+        if name_len <= 1 {
+            return None;
+        }
+        names.push(cursor_trim[1..name_len].to_string());
+        cursor = cursor_trim[name_len..].trim_start();
+        if let Some(stripped) = cursor.strip_prefix(',') {
+            cursor = stripped;
+            continue;
+        }
+        break;
+    }
+    if names.is_empty() {
+        return None;
+    }
+    SELECT_INTO_VARS.with(|slot| *slot.borrow_mut() = names);
+    let tail = cursor.trim_start();
+    Some(format!("{} {}", head.trim_end(), tail))
+}
+
+/// MySQL table options sqlparser rejects. rusql ignores the storage hints.
+fn rewrite_mysql_table_options(sql: &str) -> Option<String> {
+    let lower = sql.to_ascii_lowercase();
+    if !lower.contains("max_rows")
+        && !lower.contains("min_rows")
+        && !lower.contains("pack_keys")
+        && !lower.contains("avg_row_length")
+    {
+        return None;
+    }
+    let mut out = String::with_capacity(sql.len());
+    let bytes = sql.as_bytes();
+    let mut i = 0;
+    let mut changed = false;
+    while i < sql.len() {
+        if matches!(bytes.get(i), Some(b'\'' | b'"' | b'`')) {
+            let end = end_sql_quoted(sql, i);
+            out.push_str(&sql[i..end]);
+            i = end;
+            continue;
+        }
+        let option = ["max_rows", "min_rows", "pack_keys", "avg_row_length"]
+            .into_iter()
+            .find(|word| {
+                lower[i..].starts_with(word)
+                    && (i == 0 || !is_sql_ident_byte(bytes[i - 1]))
+                    && !bytes
+                        .get(i + word.len())
+                        .is_some_and(|b| is_sql_ident_byte(*b))
+            });
+        if let Some(word) = option {
+            let mut k = i + word.len();
+            while bytes.get(k).is_some_and(|b| b.is_ascii_whitespace()) {
+                k += 1;
+            }
+            if bytes.get(k) == Some(&b'=') {
+                k += 1;
+                while bytes.get(k).is_some_and(|b| b.is_ascii_whitespace()) {
+                    k += 1;
+                }
+                let start = k;
+                while bytes.get(k).is_some_and(|b| b.is_ascii_digit()) {
+                    k += 1;
+                }
+                if k > start {
+                    i = k;
+                    changed = true;
+                    continue;
+                }
+            }
+        }
+        let ch = sql[i..].chars().next()?;
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    changed.then_some(out)
+}
+
+/// MySQL accepts `SELECT ALL ALL` and `SELECT DISTINCT DISTINCT`.
+fn rewrite_repeated_select_quantifier(sql: &str) -> Option<String> {
+    let trimmed = sql.trim_start();
+    let upper = trimmed.to_ascii_uppercase();
+    if !upper.starts_with("SELECT") {
+        return None;
+    }
+    let mut rest = trimmed["SELECT".len()..].trim_start();
+    let mut quant = None;
+    let mut changed = false;
+    loop {
+        let upper_rest = rest.to_ascii_uppercase();
+        let word = if upper_rest.starts_with("ALL")
+            && upper_rest[3..]
+                .chars()
+                .next()
+                .map_or(true, |ch| ch.is_whitespace())
+        {
+            "ALL"
+        } else if upper_rest.starts_with("DISTINCT")
+            && upper_rest[8..]
+                .chars()
+                .next()
+                .map_or(true, |ch| ch.is_whitespace())
+        {
+            "DISTINCT"
+        } else {
+            break;
+        };
+        if quant.is_some() {
+            changed = true;
+        }
+        quant = Some(word);
+        rest = rest[word.len()..].trim_start();
+    }
+    if !changed {
+        return None;
+    }
+    let lead = &sql[..sql.len() - trimmed.len()];
+    Some(format!("{lead}SELECT {} {rest}", quant.unwrap_or("ALL")))
+}
+
+/// sqlparser rejects `DO expr`. MySQL evaluates it and returns no result set.
+fn rewrite_do_statement(sql: &str) -> Option<String> {
+    let trimmed = sql.trim().trim_end_matches(';').trim();
+    let upper = trimmed.to_ascii_uppercase();
+    if upper == "DO" || !upper.starts_with("DO ") {
+        return None;
+    }
+    Some(format!("SELECT {}", trimmed[3..].trim()))
+}
+
+/// MySQL accepts these SELECT modifiers and does not change the result rows.
+fn rewrite_select_modifiers(sql: &str) -> Option<String> {
+    let lower = sql.to_ascii_lowercase();
+    let modifiers = [
+        "straight_join",
+        "sql_small_result",
+        "sql_big_result",
+        "sql_buffer_result",
+        "sql_no_cache",
+        "sql_cache",
+        "high_priority",
+    ];
+    if !modifiers.iter().any(|word| lower.contains(word)) {
+        return None;
+    }
+    let mut out = String::with_capacity(sql.len());
+    let bytes = sql.as_bytes();
+    let mut i = 0;
+    let mut changed = false;
+    while i < sql.len() {
+        if matches!(bytes.get(i), Some(b'\'' | b'"' | b'`')) {
+            let end = end_sql_quoted(sql, i);
+            out.push_str(&sql[i..end]);
+            i = end;
+            continue;
+        }
+        let hit = modifiers.iter().find(|word| {
+            lower[i..].starts_with(*word)
+                && (i == 0 || !is_sql_ident_byte(bytes[i - 1]))
+                && !bytes
+                    .get(i + word.len())
+                    .is_some_and(|b| is_sql_ident_byte(*b))
+        });
+        if let Some(word) = hit {
+            // Keep the modifier when it is a column or table name, not a SELECT hint.
+            let prev = out.trim_end();
+            let select_hint = prev.to_ascii_lowercase().ends_with("select")
+                || prev.to_ascii_lowercase().ends_with("select distinct")
+                || prev.to_ascii_lowercase().ends_with("select all");
+            if select_hint {
+                i += word.len();
+                changed = true;
+                continue;
+            }
+        }
+        let ch = sql[i..].chars().next()?;
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    changed.then_some(out)
+}
+
+/// MySQL accepts `DOUBLE(M,D)` and `FLOAT(M,D)`. sqlparser accepts only `DOUBLE` / `FLOAT`.
+fn rewrite_float_display(sql: &str) -> Option<String> {
+    let lower = sql.to_ascii_lowercase();
+    if !lower.contains("double") && !lower.contains("float") && !lower.contains("real") {
+        return None;
+    }
+    let mut out = String::with_capacity(sql.len());
+    let bytes = sql.as_bytes();
+    let mut i = 0;
+    let mut changed = false;
+    while i < sql.len() {
+        if matches!(bytes.get(i), Some(b'\'' | b'"' | b'`')) {
+            let end = end_sql_quoted(sql, i);
+            out.push_str(&sql[i..end]);
+            i = end;
+            continue;
+        }
+        let keyword = ["double", "float", "real"].into_iter().find(|word| {
+            lower[i..].starts_with(word)
+                && (i == 0 || !is_sql_ident_byte(bytes[i - 1]))
+                && !bytes
+                    .get(i + word.len())
+                    .is_some_and(|b| is_sql_ident_byte(*b))
+        });
+        if let Some(word) = keyword {
+            let mut k = i + word.len();
+            while bytes.get(k).is_some_and(|b| b.is_ascii_whitespace()) {
+                k += 1;
+            }
+            if bytes.get(k) == Some(&b'(') {
+                if let Some(end) = float_display_end(sql, k) {
+                    out.push_str(&sql[i..i + word.len()]);
+                    i = end;
+                    changed = true;
+                    continue;
+                }
+            }
+        }
+        let ch = sql[i..].chars().next()?;
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    changed.then_some(out)
+}
+
+fn float_display_end(sql: &str, open: usize) -> Option<usize> {
+    let bytes = sql.as_bytes();
+    let mut i = open + 1;
+    let mut saw_digit = false;
+    let mut saw_comma = false;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'0'..=b'9' => {
+                saw_digit = true;
+                i += 1;
+            }
+            b if b.is_ascii_whitespace() => i += 1,
+            b',' if !saw_comma => {
+                saw_comma = true;
+                i += 1;
+            }
+            b')' if saw_digit => return Some(i + 1),
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// sqlparser rejects `DECIMAL(2) UNSIGNED`. The unsigned flag is not stored yet.
+fn rewrite_decimal_unsigned(sql: &str) -> Option<String> {
+    let lower = sql.to_ascii_lowercase();
+    if !lower.contains("unsigned")
+        || !(lower.contains("decimal") || lower.contains("numeric") || lower.contains("dec"))
+    {
+        return None;
+    }
+    let mut out = String::with_capacity(sql.len());
+    let bytes = sql.as_bytes();
+    let mut i = 0;
+    let mut changed = false;
+    while i < sql.len() {
+        if matches!(bytes.get(i), Some(b'\'' | b'"' | b'`')) {
+            let end = end_sql_quoted(sql, i);
+            out.push_str(&sql[i..end]);
+            i = end;
+            continue;
+        }
+        let keyword = ["decimal", "numeric", "dec"].into_iter().find(|word| {
+            lower[i..].starts_with(word)
+                && (i == 0 || !is_sql_ident_byte(bytes[i - 1]))
+                && !bytes
+                    .get(i + word.len())
+                    .is_some_and(|b| is_sql_ident_byte(*b))
+        });
+        if let Some(word) = keyword {
+            out.push_str(&sql[i..i + word.len()]);
+            i += word.len();
+            if bytes.get(i) == Some(&b'(') {
+                if let Some(end) = float_display_end(sql, i) {
+                    out.push_str(&sql[i..end]);
+                    i = end;
+                }
+            }
+            let mut k = i;
+            while bytes.get(k).is_some_and(|b| b.is_ascii_whitespace()) {
+                k += 1;
+            }
+            if lower[k..].starts_with("unsigned")
+                && !bytes.get(k + 8).is_some_and(|b| is_sql_ident_byte(*b))
+            {
+                i = k + 8;
+                changed = true;
+            }
+            continue;
+        }
+        let ch = sql[i..].chars().next()?;
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    changed.then_some(out)
+}
+
+thread_local! {
+    static TABLE_AUTO_INCREMENT: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// Table `AUTO_INCREMENT` captured from the last `CREATE TABLE`, including values above `u32`.
+pub fn take_table_auto_increment() -> Option<u64> {
+    TABLE_AUTO_INCREMENT.with(|slot| {
+        let value = slot.get();
+        slot.set(None);
+        value
+    })
+}
+
+/// sqlparser stores table `AUTO_INCREMENT` in a `u32`. MySQL accepts larger values.
+fn rewrite_table_auto_increment(sql: &str) -> Option<String> {
+    let lower = sql.to_ascii_lowercase();
+    if !lower.contains("auto_increment") || !lower.contains("create") {
+        return None;
+    }
+    let bytes = sql.as_bytes();
+    let mut depth = 0i32;
+    let mut i = 0;
+    let mut found = None;
+    while i < sql.len() {
+        if matches!(bytes.get(i), Some(b'\'' | b'"' | b'`')) {
+            i = end_sql_quoted(sql, i);
+            continue;
+        }
+        match bytes[i] {
+            b'(' => depth += 1,
+            b')' => depth -= 1,
+            _ => {}
+        }
+        if depth == 0
+            && lower[i..].starts_with("auto_increment")
+            && (i == 0 || !is_sql_ident_byte(bytes[i - 1]))
+            && !bytes.get(i + 14).is_some_and(|b| is_sql_ident_byte(*b))
+        {
+            let mut k = i + 14;
+            while bytes.get(k).is_some_and(|b| b.is_ascii_whitespace()) {
+                k += 1;
+            }
+            if bytes.get(k) == Some(&b'=') {
+                k += 1;
+                while bytes.get(k).is_some_and(|b| b.is_ascii_whitespace()) {
+                    k += 1;
+                }
+            }
+            let start = k;
+            while bytes.get(k).is_some_and(|b| b.is_ascii_digit()) {
+                k += 1;
+            }
+            if k > start {
+                if let Ok(value) = sql[start..k].parse::<u64>() {
+                    found = Some((i, k, value));
+                    break;
+                }
+            }
+        }
+        i += 1;
+    }
+    let (start, end, value) = found?;
+    TABLE_AUTO_INCREMENT.with(|slot| slot.set(Some(value)));
+    let mut out = String::with_capacity(sql.len());
+    out.push_str(&sql[..start]);
+    out.push_str(&sql[end..]);
+    Some(out)
+}
+
+/// MySQL accepts `LOCK TABLE` as a synonym of `LOCK TABLES`.
+/// MySQL accepts `ALTER TABLE ... ENABLE KEYS` / `DISABLE KEYS`. InnoDB ignores both.
+fn rewrite_enable_keys(sql: &str) -> Option<String> {
+    let trimmed = sql.trim().trim_end_matches(';').trim();
+    let upper = trimmed.to_ascii_uppercase();
+    if !upper.starts_with("ALTER TABLE ") {
+        return None;
+    }
+    if upper.ends_with(" ENABLE KEYS") || upper.ends_with(" DISABLE KEYS") {
+        Some("SET sql_mode = @@sql_mode".into())
+    } else {
+        None
+    }
+}
+
+/// `SHOW LOCAL VARIABLES` is the MySQL spelling of `SHOW SESSION VARIABLES`.
+fn rewrite_show_local_variables(sql: &str) -> Option<String> {
+    let lower = sql.to_ascii_lowercase();
+    let needle = "show local variables";
+    let at = lower.find(needle)?;
+    if at > 0 && !lower[..at].chars().all(char::is_whitespace) {
+        return None;
+    }
+    let mut out = String::with_capacity(sql.len() + 2);
+    out.push_str(&sql[..at]);
+    out.push_str("SHOW SESSION VARIABLES");
+    out.push_str(&sql[at + needle.len()..]);
+    Some(out)
+}
+
+/// sqlparser rejects `CREATE ALGORITHM=MERGE VIEW`.
+fn rewrite_view_algorithm(sql: &str) -> Option<String> {
+    let lower = sql.to_ascii_lowercase();
+    let start = lower.find("create ")?;
+    if start > 0 && !lower[..start].chars().all(char::is_whitespace) {
+        return None;
+    }
+    let rest = &lower[start + "create ".len()..];
+    let algo = rest.find("algorithm")?;
+    if !rest[..algo].chars().all(char::is_whitespace) {
+        return None;
+    }
+    let abs = start + "create ".len() + algo;
+    let after = &lower[abs + "algorithm".len()..];
+    let eq = after.find('=')?;
+    if !after[..eq].chars().all(char::is_whitespace) {
+        return None;
+    }
+    let value_at = abs + "algorithm".len() + eq + 1;
+    let value = lower[value_at..].trim_start();
+    let value_len_ws = lower[value_at..].len() - value.len();
+    let name_len = value
+        .chars()
+        .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+        .map(char::len_utf8)
+        .sum::<usize>();
+    if name_len == 0 {
+        return None;
+    }
+    let end = value_at + value_len_ws + name_len;
+    let mut out = String::new();
+    out.push_str(&sql[..abs]);
+    out.push_str(&sql[end..]);
+    Some(out)
+}
+
+/// `b'10'` and `B'10'` are MySQL bit literals.
+fn rewrite_bit_literals(sql: &str) -> Option<String> {
+    let bytes = sql.as_bytes();
+    let mut out = String::with_capacity(sql.len());
+    let mut i = 0;
+    let mut changed = false;
+    while i < bytes.len() {
+        if matches!(bytes[i], b'\'' | b'"' | b'`') {
+            let end = end_sql_quoted(sql, i);
+            out.push_str(&sql[i..end]);
+            i = end;
+            continue;
+        }
+        let bit = (bytes[i] == b'b' || bytes[i] == b'B')
+            && bytes.get(i + 1) == Some(&b'\'')
+            && (i == 0 || !is_sql_ident_byte(bytes[i - 1]));
+        if bit {
+            let mut j = i + 2;
+            let mut value = 0u64;
+            let mut digits = 0usize;
+            let mut ok = true;
+            while j < bytes.len() && bytes[j] != b'\'' {
+                match bytes[j] {
+                    b'0' | b'1' => {
+                        value = (value << 1) | u64::from(bytes[j] - b'0');
+                        digits += 1;
+                    }
+                    _ => ok = false,
+                }
+                j += 1;
+            }
+            if ok && digits > 0 && bytes.get(j) == Some(&b'\'') {
+                out.push_str(&value.to_string());
+                i = j + 1;
+                changed = true;
+                continue;
+            }
+        }
+        let ch = sql[i..].chars().next()?;
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    changed.then_some(out)
+}
+
+fn rewrite_lock_table(sql: &str) -> Option<String> {
+    let trimmed = sql.trim_start();
+    let lead = sql.len() - trimmed.len();
+    let upper = trimmed.to_ascii_uppercase();
+    if !upper.starts_with("LOCK TABLE ") {
+        return None;
+    }
+    let mut out = String::with_capacity(sql.len() + 1);
+    out.push_str(&sql[..lead]);
+    out.push_str("LOCK TABLES ");
+    out.push_str(trimmed["LOCK TABLE ".len()..].trim_start());
+    Some(out)
+}
+
+/// sqlparser's MySQL dialect rejects the `MOD` operator. `%` is the same operator.
+fn rewrite_mod_operator(sql: &str) -> Option<String> {
+    let lower = sql.to_ascii_lowercase();
+    if !lower.contains("mod") {
+        return None;
+    }
+    let mut out = String::with_capacity(sql.len());
+    let bytes = sql.as_bytes();
+    let mut i = 0;
+    let mut changed = false;
+    while i < sql.len() {
+        if matches!(bytes.get(i), Some(b'\'' | b'"' | b'`')) {
+            let end = end_sql_quoted(sql, i);
+            out.push_str(&sql[i..end]);
+            i = end;
+            continue;
+        }
+        if lower[i..].starts_with("mod")
+            && (i == 0 || !is_sql_ident_byte(bytes[i - 1]))
+            && !bytes.get(i + 3).is_some_and(|b| is_sql_ident_byte(*b))
+        {
+            let mut after = i + 3;
+            while bytes.get(after).is_some_and(|b| b.is_ascii_whitespace()) {
+                after += 1;
+            }
+            // `MOD(a, b)` is the function. The operator is `a MOD b`.
+            if bytes.get(after) != Some(&b'(') {
+                out.push('%');
+                i += 3;
+                changed = true;
+                continue;
+            }
+        }
+        let ch = sql[i..].chars().next()?;
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    changed.then_some(out)
 }
 
 /// sqlparser rejects the `binary expr` introducer. Drop the keyword so the
@@ -847,7 +2071,24 @@ fn rewrite_check_table(sql: &str) -> Option<String> {
     let trimmed = sql.trim().trim_end_matches(';').trim();
     let upper = trimmed.to_ascii_uppercase();
     let rest = upper.strip_prefix("CHECK TABLE ")?;
-    let names = trimmed[trimmed.len() - rest.len()..].trim();
+    let mut names = trimmed[trimmed.len() - rest.len()..].trim();
+    loop {
+        let upper_names = names.to_ascii_uppercase();
+        let stripped = [
+            " FOR UPGRADE",
+            " EXTENDED",
+            " CHANGED",
+            " MEDIUM",
+            " QUICK",
+            " FAST",
+        ]
+        .into_iter()
+        .find_map(|opt| upper_names.strip_suffix(opt).map(|_| opt.len()));
+        let Some(cut) = stripped else {
+            break;
+        };
+        names = names[..names.len() - cut].trim_end();
+    }
     if names.is_empty() || names.contains(';') {
         return None;
     }
@@ -1359,6 +2600,9 @@ fn skip_ascii_ws(bytes: &[u8], mut i: usize, end: usize) -> usize {
 
 fn skip_sql_comment(sql: &str, i: usize) -> Option<usize> {
     let bytes = sql.as_bytes();
+    if bytes.get(i) == Some(&b'#') {
+        return Some(sql[i..].find('\n').map(|end| i + end).unwrap_or(sql.len()));
+    }
     if bytes.get(i) == Some(&b'/') && bytes.get(i + 1) == Some(&b'*') {
         return Some(
             sql[i + 2..]
@@ -1367,20 +2611,128 @@ fn skip_sql_comment(sql: &str, i: usize) -> Option<usize> {
                 .unwrap_or(sql.len()),
         );
     }
-    if bytes.get(i) == Some(&b'-') && bytes.get(i + 1) == Some(&b'-') {
-        let third = bytes.get(i + 2).copied();
-        if third.is_none()
-            || third.is_some_and(|c| c == b' ' || c == b'\t' || c == b'\n' || c == b'\r')
-        {
-            return Some(
-                sql[i..]
-                    .find('\n')
-                    .map(|end| i + end + 1)
-                    .unwrap_or(sql.len()),
-            );
-        }
+    if dash_comment_starts(bytes, i) {
+        return Some(sql[i..].find('\n').map(|end| i + end).unwrap_or(sql.len()));
     }
     None
+}
+
+fn dash_comment_starts(bytes: &[u8], i: usize) -> bool {
+    if bytes.get(i) != Some(&b'-') || bytes.get(i + 1) != Some(&b'-') {
+        return false;
+    }
+    match bytes.get(i + 2) {
+        None => true,
+        Some(c) => *c <= b' ',
+    }
+}
+
+/// Apply MySQL 8 comment rules before the parser sees the statement.
+///
+/// `/*!##### ... */` runs when the version is 0 or at most `8.0.33`.
+/// `/*!` without five digits always keeps the body. `/*M! ... */` is an ordinary
+/// comment. `--` starts a comment only when the next byte is whitespace, a
+/// control character, or the end of the statement. A removed comment becomes one
+/// space so `1+2/*c*/+3` keeps the same tokens.
+pub fn rewrite_mysql_comments(sql: &str) -> String {
+    rewrite_mysql_comments_inner(sql, true)
+}
+
+fn rewrite_mysql_comments_inner(sql: &str, split_dashes: bool) -> String {
+    let bytes = sql.as_bytes();
+    let mut out = String::with_capacity(sql.len());
+    let mut i = 0usize;
+    while i < sql.len() {
+        if matches!(bytes[i], b'\'' | b'"' | b'`') {
+            let end = end_sql_quoted(sql, i);
+            out.push_str(&sql[i..end]);
+            i = end;
+            continue;
+        }
+        if bytes[i] == b'#' || dash_comment_starts(bytes, i) {
+            let end = sql[i..].find('\n').map(|n| i + n).unwrap_or(sql.len());
+            push_comment_space(&mut out);
+            i = end;
+            continue;
+        }
+        // sqlparser treats every `--` as a comment. MySQL does not, unless a
+        // space or control character follows. Split the minuses so `1--1` stays
+        // `1 - -1`. Column names keep the client's `1--1` spelling.
+        if split_dashes && bytes[i] == b'-' && bytes.get(i + 1) == Some(&b'-') {
+            // Adjacent splits must not recreate `--`. `----1` has to stay four
+            // unary minuses, and sqlparser treats a remaining `--` as a comment.
+            if !out.ends_with(|c: char| c.is_whitespace()) {
+                out.push(' ');
+            }
+            out.push_str("- - ");
+            i += 2;
+            continue;
+        }
+        if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            let (end, body) = block_comment_body(sql, i);
+            if let Some(body) = body {
+                out.push_str(&rewrite_mysql_comments_inner(body, split_dashes));
+            } else {
+                push_comment_space(&mut out);
+            }
+            i = end;
+            continue;
+        }
+        let ch = sql[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn push_comment_space(out: &mut String) {
+    if !out.ends_with(|c: char| c.is_whitespace()) {
+        out.push(' ');
+    }
+}
+
+/// Returns the end index and, for an executed version comment, the body to keep.
+fn block_comment_body(sql: &str, start: usize) -> (usize, Option<&str>) {
+    let bytes = sql.as_bytes();
+    let after_open = start + 2;
+    let executable = bytes.get(after_open) == Some(&b'!');
+    let mut body_at = after_open;
+    let mut execute = false;
+    if executable {
+        body_at = after_open + 1;
+        let digits = bytes
+            .get(body_at..body_at + 5)
+            .filter(|d| d.iter().all(u8::is_ascii_digit));
+        if let Some(digits) = digits {
+            let version = std::str::from_utf8(digits)
+                .ok()
+                .and_then(|s| s.parse::<u32>().ok())
+                .unwrap_or(u32::MAX);
+            body_at += 5;
+            execute = version == 0 || version <= MYSQL_COMMENT_VERSION;
+        } else if bytes.get(body_at).is_some_and(u8::is_ascii_digit) {
+            // `/*!` plus a short digit run is not a version comment. MySQL drops
+            // `/*!` and leaves the rest, including `*/`.
+            let close = sql[start + 2..].find("*/").map(|n| start + 2 + n);
+            let end = close.map(|n| n + 2).unwrap_or(sql.len());
+            return (end, Some(&sql[body_at..end]));
+        } else {
+            // `/*! SQL_SMALL_RESULT */` has no version digits. MySQL executes the body.
+            execute = true;
+        }
+    }
+    let close = sql[start + 2..].find("*/").map(|n| start + 2 + n);
+    let end = close.map(|n| n + 2).unwrap_or(sql.len());
+    if !execute {
+        return (end, None);
+    }
+    let body_end = close.unwrap_or(sql.len());
+    let body = if body_at <= body_end {
+        &sql[body_at..body_end]
+    } else {
+        ""
+    };
+    (end, Some(body))
 }
 
 fn end_sql_quoted(sql: &str, start: usize) -> usize {
@@ -1408,18 +2760,20 @@ pub fn parse_for_session(sql: &str, user: &str, host: &str) -> Result<Vec<Statem
     if let Some(err) = try_reject_udf_soname(sql) {
         return Err(err);
     }
-    if let Some(rewritten) = rewrite_show_grants_current(sql, user, host) {
+    let sql = rewrite_mysql_comments(sql);
+    if let Some(rewritten) = rewrite_show_grants_current(&sql, user, host) {
         return parse_dialect(&rewritten);
     }
-    if let Some(rewritten) = rewrite_show_create_user_current(sql, user, host) {
+    if let Some(rewritten) = rewrite_show_create_user_current(&sql, user, host) {
         return parse_dialect(&rewritten);
     }
-    parse(sql)
+    parse(&sql)
 }
 
 /// Result column names taken from the SELECT list text, preserving keyword case.
 pub fn select_list_source_names(sql: &str) -> Option<Vec<String>> {
-    let trimmed = sql.trim().trim_end_matches(';').trim();
+    let rewritten = rewrite_mysql_comments_inner(sql, false);
+    let trimmed = rewritten.trim().trim_end_matches(';').trim();
     let upper = trimmed.to_ascii_uppercase();
     let select_at = upper.find("SELECT")?;
     if select_at != 0 && !upper[..select_at].chars().all(char::is_whitespace) {
@@ -1430,17 +2784,52 @@ pub fn select_list_source_names(sql: &str) -> Option<Vec<String>> {
     while bytes.get(i).is_some_and(|b| b.is_ascii_whitespace()) {
         i += 1;
     }
-    for prefix in ["DISTINCT", "ALL"] {
-        if upper[i..].starts_with(prefix)
-            && upper[i + prefix.len()..]
-                .chars()
-                .next()
-                .is_some_and(|ch| ch.is_whitespace())
-        {
-            i += prefix.len();
-            while bytes.get(i).is_some_and(|b| b.is_ascii_whitespace()) {
-                i += 1;
+    loop {
+        let mut skipped = false;
+        for prefix in ["DISTINCT", "ALL"] {
+            if upper[i..].starts_with(prefix)
+                && upper[i + prefix.len()..]
+                    .chars()
+                    .next()
+                    .is_some_and(|ch| ch.is_whitespace())
+            {
+                i += prefix.len();
+                while bytes.get(i).is_some_and(|b| b.is_ascii_whitespace()) {
+                    i += 1;
+                }
+                skipped = true;
             }
+        }
+        if !skipped {
+            break;
+        }
+    }
+    // SELECT modifiers are not part of the result column name.
+    loop {
+        let rest = &upper[i..];
+        let modifier = [
+            "STRAIGHT_JOIN",
+            "SQL_SMALL_RESULT",
+            "SQL_BIG_RESULT",
+            "SQL_BUFFER_RESULT",
+            "SQL_NO_CACHE",
+            "SQL_CACHE",
+            "HIGH_PRIORITY",
+        ]
+        .into_iter()
+        .find(|word| {
+            rest.starts_with(word)
+                && rest[word.len()..]
+                    .chars()
+                    .next()
+                    .map_or(true, |ch| ch.is_whitespace())
+        });
+        let Some(word) = modifier else {
+            break;
+        };
+        i += word.len();
+        while bytes.get(i).is_some_and(|b| b.is_ascii_whitespace()) {
+            i += 1;
         }
     }
     let list_start = i;
@@ -1456,15 +2845,17 @@ pub fn select_list_source_names(sql: &str) -> Option<Vec<String>> {
             b')' => depth -= 1,
             _ => {}
         }
-        if depth == 0 {
-            let rest = &upper[i..];
-            if rest.starts_with(" FROM ")
-                || rest.starts_with(" WHERE ")
-                || rest.starts_with(" GROUP ")
-                || rest.starts_with(" HAVING ")
-                || rest.starts_with(" ORDER ")
-                || rest.starts_with(" LIMIT ")
-                || rest.starts_with(" UNION ")
+        if depth == 0 && i > list_start && trimmed.as_bytes()[i - 1].is_ascii_whitespace() {
+            let rest = upper[i..].trim_start();
+            if rest.starts_with("FROM")
+                || rest.starts_with("WHERE")
+                || rest.starts_with("GROUP")
+                || rest.starts_with("HAVING")
+                || rest.starts_with("ORDER")
+                || rest.starts_with("LIMIT")
+                || rest.starts_with("UNION")
+                || rest.starts_with("EXCEPT")
+                || rest.starts_with("INTERSECT")
             {
                 end = i;
                 break;
@@ -1520,7 +2911,7 @@ fn select_item_source_name(item: &str) -> String {
             b')' => depth -= 1,
             _ => {}
         }
-        if depth == 0 && upper[i..].starts_with(" AS ") {
+        if depth == 0 && item.is_char_boundary(i) && upper[i..].starts_with(" AS ") {
             alias_at = Some(i + 4);
         }
         i += 1;
@@ -1528,7 +2919,96 @@ fn select_item_source_name(item: &str) -> String {
     if let Some(at) = alias_at {
         return item[at..].trim().trim_matches('`').to_string();
     }
-    item.to_string()
+    if let Some(alias) = implicit_select_alias(item) {
+        return alias;
+    }
+    mysql_column_result_name(item)
+}
+
+/// MySQL accepts `SELECT expr alias` without `AS`.
+fn implicit_select_alias(item: &str) -> Option<String> {
+    let trimmed = item.trim();
+    let bytes = trimmed.as_bytes();
+    let mut depth = 0i32;
+    let mut split = None;
+    let mut i = 0usize;
+    while i < trimmed.len() {
+        if matches!(bytes[i], b'\'' | b'"' | b'`') {
+            i = end_sql_quoted(trimmed, i);
+            continue;
+        }
+        match bytes[i] {
+            b'(' => depth += 1,
+            b')' => depth -= 1,
+            b if depth == 0 && b.is_ascii_whitespace() => split = Some(i),
+            _ => {}
+        }
+        i += 1;
+    }
+    let at = split?;
+    let alias = trimmed[at..].trim();
+    let expr = trimmed[..at].trim();
+    if expr.is_empty() || alias.is_empty() {
+        return None;
+    }
+    if alias.starts_with('`') && alias.ends_with('`') && alias.len() >= 2 {
+        return Some(alias[1..alias.len() - 1].replace("``", "`"));
+    }
+    if alias
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '$')
+        && !alias.eq_ignore_ascii_case("FROM")
+    {
+        Some(alias.to_string())
+    } else {
+        None
+    }
+}
+
+/// MySQL names `t2.a` as `a`. Expressions keep their source text.
+fn mysql_column_result_name(item: &str) -> String {
+    let trimmed = item.trim();
+    let mut parts = Vec::new();
+    let mut current = String::new();
+    let mut chars = trimmed.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '`' {
+            while let Some(inner) = chars.next() {
+                if inner == '`' {
+                    if chars.peek() == Some(&'`') {
+                        current.push('`');
+                        chars.next();
+                    } else {
+                        break;
+                    }
+                } else {
+                    current.push(inner);
+                }
+            }
+            continue;
+        }
+        if ch == '.' {
+            if current.is_empty() {
+                return trimmed.to_string();
+            }
+            parts.push(std::mem::take(&mut current));
+            continue;
+        }
+        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '$' {
+            current.push(ch);
+            continue;
+        }
+        return trimmed.to_string();
+    }
+    if current.is_empty() {
+        return trimmed.to_string();
+    }
+    parts.push(current);
+    if parts.len() == 1 || parts.len() == 2 || parts.len() == 3 {
+        parts.pop().unwrap_or_else(|| trimmed.to_string())
+    } else {
+        trimmed.to_string()
+    }
 }
 
 pub use fulltext::take_create_index_fulltext;
@@ -1590,6 +3070,142 @@ mod tests {
     fn parse_create_table() {
         let stmts = parse("CREATE TABLE t (id INT PRIMARY KEY)").unwrap();
         assert_eq!(stmts.len(), 1);
+    }
+
+    #[test]
+    fn mysql_comments_follow_mysql8_rules() {
+        assert_eq!(
+            rewrite_mysql_comments("select 1 /*!32301 +1 */;"),
+            "select 1  +1 ;"
+        );
+        assert_eq!(
+            rewrite_mysql_comments("select 1 /*!952301 +1 */;"),
+            "select 1 ;"
+        );
+        assert_eq!(rewrite_mysql_comments("select 1--1;"), "select 1 - - 1;");
+        assert_eq!(
+            rewrite_mysql_comments("select 1 /*M!50000 +1 */;"),
+            "select 1 ;"
+        );
+        assert_eq!(
+            rewrite_mysql_comments("select '/* not a comment */', \"-- keep\";"),
+            "select '/* not a comment */', \"-- keep\";"
+        );
+        assert!(parse("select 1--1").is_ok());
+        assert!(parse("select 1 /*!32301 +1 */").is_ok());
+        let names = select_list_source_names("select 1 /*!32301 +1 */").unwrap();
+        assert_eq!(names, vec!["1  +1".to_string()]);
+        let dash = select_list_source_names("select 1--1").unwrap();
+        assert_eq!(dash, vec!["1--1".to_string()]);
+        assert_eq!(rewrite_mysql_comments("select 1/*!2*/;"), "select 12*/;");
+        assert!(parse("select ----1").is_ok());
+        assert!(parse(
+            "select --9223372036854775808, ---9223372036854775808, ----9223372036854775808"
+        )
+        .is_ok());
+        assert!(parse("select c1 mod 50 as result from t1").is_ok());
+        assert!(parse("create table t3 (price double(11,0), price2 float(11,0))").is_ok());
+        assert!(parse("create table t1 (quantity decimal(2) unsigned)").is_ok());
+        assert!(parse(
+            "create table t1 (id bigint auto_increment primary key, a int) auto_increment=9999999999"
+        )
+        .is_ok());
+        assert_eq!(take_table_auto_increment(), Some(9999999999));
+        assert!(parse("CHECK TABLE t1 EXTENDED").is_ok());
+        assert!(parse("SELECT /*! SQL_SMALL_RESULT */ 1").is_ok());
+        assert_eq!(
+            select_list_source_names("SELECT /*! SQL_SMALL_RESULT */ 1").unwrap(),
+            vec!["1".to_string()]
+        );
+        assert_eq!(
+            select_list_source_names("SELECT STRAIGHT_JOIN 1").unwrap(),
+            vec!["1".to_string()]
+        );
+        assert_eq!(
+            select_list_source_names("SELECT t2.a, A.f2, `t2`.`b` AS c").unwrap(),
+            vec!["a".to_string(), "f2".to_string(), "c".to_string()]
+        );
+        assert!(parse("SELECT STRAIGHT_JOIN 1").is_ok());
+        assert!(try_parse_stored_program(
+            "CREATE FUNCTION f1() RETURNS INT DETERMINISTIC\nBEGIN\n  SET @cnt := @cnt + 1;\n  RETURN 1;\nEND"
+        )
+        .is_some());
+        assert!(parse("SELECT COUNT(*) FROM t1 a STRAIGHT_JOIN t1 pq").is_ok());
+        assert!(parse(
+            "SELECT STRAIGHT_JOIN * FROM t2, (t1 LEFT JOIN (t3,t4) ON t1.f1 = t4.f1), t5, t6"
+        )
+        .is_ok());
+        assert_eq!(
+            select_list_source_names("SELECT 1 EXCEPT SELECT 2").unwrap(),
+            vec!["1".to_string()]
+        );
+        assert_eq!(
+            select_list_source_names("SELECT 1 n").unwrap(),
+            vec!["n".to_string()]
+        );
+        assert_eq!(
+            select_list_source_names("SELECT table3 .`date_key` field1\n  FROM t1").unwrap(),
+            vec!["field1".to_string()]
+        );
+        assert!(parse(
+            "SELECT 1 FROM (SELECT 1 AS a) t1 LEFT JOIN (SELECT 1 AS a) t2 JOIN (SELECT 1 AS a) t3 ON t3.a ON t2.a"
+        )
+        .is_ok());
+        assert!(parse(
+            "SELECT table1 .`time_key` field2 FROM B table1 LEFT JOIN BB JOIN A table5 ON table5 .`date_nokey` ON table5 .`int_nokey` GROUP BY field2"
+        )
+        .is_ok());
+        assert!(parse(
+            "SELECT table4 . `time_nokey` AS field1 FROM (AA AS table1 CROSS JOIN (AA AS table2 STRAIGHT_JOIN (B AS table3 STRAIGHT_JOIN A AS table4 ON ( table4 . `date_key` = table3 . `time_key` )) ON ( table4 . `pk` = table3 . `date_nokey` )) ON ( table4 . `time_key` = table3 . `datetime_nokey` ))"
+        )
+        .is_ok());
+        assert!(parse(
+            "SELECT table3 .`date_key` field1 FROM B table1 LEFT JOIN B table3 JOIN (BB table6 JOIN A table7 ON table6 .`varchar_nokey`) ON table6 .`int_nokey` ON table6 .`date_key` WHERE  NOT ( table1 .`varchar_key`  AND table7 .`pk`) GROUP  BY field1"
+        )
+        .is_ok());
+        assert!(parse("SELECT length(PASSWORD(@pass))").is_err());
+        assert!(parse("CREATE TABLE t1 (a INT KEY, b INT)").is_ok());
+        let stmts = parse("SELECT 'hakan\\%'").unwrap();
+        match &stmts[0] {
+            Statement::Query(query) => {
+                let sql = query.to_string();
+                assert!(
+                    sql.contains("hakan\\\\%") || sql.contains("hakan\\%"),
+                    "MySQL keeps the backslash in '\\%', got {sql}"
+                );
+            }
+            other => panic!("expected query, got {other:?}"),
+        }
+        assert!(parse("ALTER TABLE t1 ENABLE KEYS").is_ok());
+        assert!(parse("SHOW LOCAL VARIABLES LIKE 'SQL_MODE'").is_ok());
+        assert!(parse("create algorithm=merge view v1 as select f1 from t1").is_ok());
+        assert!(parse("select b'10' + 0, B'10' + 0").is_ok());
+        assert!(parse("do default").is_err());
+        assert!(parse("select 1+2,\"aaaa\",3.13*2.0 into @a,@b,@c").is_ok());
+        assert_eq!(take_select_into_vars(), vec!["a", "b", "c"]);
+        assert!(parse(
+            "CREATE TABLE t4 (id INT) ENGINE=MyISAM MAX_ROWS=50 PACK_KEYS=1 COMMENT='companynames'"
+        )
+        .is_ok());
+        assert!(parse("select distinct t2.fld3, period from t2, t1").is_ok());
+        assert!(parse("select 1/*!2*/").is_err());
+        std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                let mut nested = String::from("1");
+                for _ in 0..63 {
+                    nested = format!("(SELECT {nested})");
+                }
+                assert!(parse(&format!("SELECT {nested}")).is_ok());
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        let parsed = parse("selec geprüft");
+        assert!(
+            parsed.is_err(),
+            "syntax error text must stay on a char boundary"
+        );
     }
 
     #[test]

@@ -17,6 +17,9 @@ What landed on `main` and how to verify it. For day-to-day usage see [user-guide
 - `SELECT ''` is a blank non-NULL string. `SELECT 1 << 2` returns `4`. `SELECT 1 FROM dual` returns one row.
 - `WHERE NOT (a AND 1)` drops a NULL row. `SET @a=0, @b=0` assigns both variables. An unset column or index comment is a blank string.
 - The MariaDB `mariadb-test` first stops, judged against MySQL 8.0, are in [mariadb-test-fixes-2026-12-21.md](reports/mariadb-test-fixes-2026-12-21.md). `bool` and `bulk_replace` match.
+- A unique index accepts two NULL values. `LIKE 'hakan\\%'` matches the literal `hakan%`. `LIMIT 2, -1` returns errno 1064. `CREATE TABLE t (a INT KEY, b INT)` creates a primary key on `a`.
+- `SELECT f1 FROM t1 GROUP BY 1` returns the grouped values. `INSERT IGNORE INTO t1 VALUES ('0000-00-00')` stores that date. `SELECT a, COUNT(*) FROM t1 WHERE 0` returns errno 1140. `STR_TO_DATE('2007-10-09','%Y-%m-%d')` returns `2007-10-09`. `PASSWORD('x')` returns errno 1064. `FLUSH STATUS` succeeds. `SELECT * FROM t1 HAVING f1 = 'zz'` returns errno 1525.
+- `CREATE VIEW v1 AS SELECT 1 AS x` followed by `ALTER VIEW v1 AS SELECT 2 AS y` makes `SELECT * FROM v1` return `2`. `ALTER VIEW v1 AS SELECT 1 AS \` \`` returns errno 1166. `SELECT 1 n` names the column `n`. `SELECT NO_SUCH_FUNC(1)` returns errno 1305.
 
 ```sql
 SELECT 1, 2;

@@ -247,8 +247,20 @@ fn expr_literal(expr: &Expr) -> Option<String> {
 
 pub fn table_name_from_select(select: &Select) -> Option<String> {
     let from = select.from.first()?;
-    match &from.relation {
+    table_name_from_factor(&from.relation)
+}
+
+fn table_name_from_factor(factor: &sqlparser::ast::TableFactor) -> Option<String> {
+    match factor {
         sqlparser::ast::TableFactor::Table { name, .. } => Some(name.0.last()?.value.clone()),
+        sqlparser::ast::TableFactor::NestedJoin {
+            table_with_joins, ..
+        } => table_name_from_factor(&table_with_joins.relation).or_else(|| {
+            table_with_joins
+                .joins
+                .iter()
+                .find_map(|join| table_name_from_factor(&join.relation))
+        }),
         _ => None,
     }
 }

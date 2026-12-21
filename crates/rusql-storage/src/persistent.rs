@@ -611,6 +611,15 @@ impl StorageEngine for PersistentEngine {
         self.heap.add_column(table, column)
     }
 
+    fn move_column(
+        &mut self,
+        table: &str,
+        column: &str,
+        position: usize,
+    ) -> Result<(), StorageError> {
+        self.heap.move_column(table, column, position)
+    }
+
     fn set_auto_increment(&mut self, table: &str, next: u64) -> Result<(), StorageError> {
         self.append_wal(&WalRecord::from_set_auto_increment(table, next))?;
         self.heap.set_auto_increment(table, next)
@@ -881,6 +890,15 @@ impl StorageEngine for ReadOnlyEngine<'_> {
         &mut self,
         _table: &str,
         _column: rusql_core::ColumnDef,
+    ) -> Result<(), StorageError> {
+        Err(read_only_error())
+    }
+
+    fn move_column(
+        &mut self,
+        _table: &str,
+        _column: &str,
+        _position: usize,
     ) -> Result<(), StorageError> {
         Err(read_only_error())
     }
