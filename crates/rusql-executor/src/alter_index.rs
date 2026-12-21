@@ -101,6 +101,48 @@ pub fn add_index_from_constraint<E: StorageEngine>(
     }
 }
 
+/// Store an `INDEX ... COMMENT` captured while parsing.
+pub fn apply_pending_index_comment<E: StorageEngine>(
+    engine: &mut E,
+    table_key: &str,
+    constraint: &TableConstraint,
+    comments: &mut Vec<(String, String)>,
+) -> Result<(), ExecError> {
+    let index_name = match constraint {
+        TableConstraint::Index { name, columns, .. } => {
+            let order_cols = order_exprs_from_idents(columns);
+            index_name_from_constraint(table_key, &None, name, &order_cols, "idx")
+        }
+        TableConstraint::Unique {
+            name,
+            index_name,
+            columns,
+            ..
+        } => {
+            let order_cols = order_exprs_from_idents(columns);
+            index_name_from_constraint(table_key, name, index_name, &order_cols, "uniq")
+        }
+        _ => return Ok(()),
+    };
+    let Some(pos) = comments.iter().position(|(name, _)| {
+        name.eq_ignore_ascii_case(&index_name) || name.eq_ignore_ascii_case("index")
+    }) else {
+        return Ok(());
+    };
+    let (_, comment) = comments.remove(pos);
+    let Some(mut meta) = engine
+        .index_metas()
+        .into_iter()
+        .find(|idx| idx.table == table_key && idx.name.eq_ignore_ascii_case(&index_name))
+    else {
+        return Ok(());
+    };
+    meta.comment = comment;
+    engine.drop_index(table_key, &index_name, false)?;
+    engine.create_index(meta)?;
+    Ok(())
+}
+
 pub fn drop_index_by_name<E: StorageEngine>(
     engine: &mut E,
     session: &mut rusql_core::Session,

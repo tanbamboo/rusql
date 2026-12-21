@@ -6,10 +6,11 @@ use crate::fulltext::{
     query_expansion_feature,
 };
 use crate::ExecError;
-use rusql_core::{Collation, DEFAULT_COLLATION};
+use rusql_core::{Collation, Session, DEFAULT_COLLATION};
 use rusql_sql::{parse_generation_expression, validate_functional_index_expression};
 use rusql_storage::{parse_boolean_query, FulltextBooleanQuery, Row};
 use sqlparser::ast::{BinaryOperator, Expr, Query, SearchModifier, Value};
+use std::cell::Cell;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CompareOp {
@@ -69,6 +70,8 @@ pub(crate) enum Predicate {
     },
     /// Both sides are non-NULL literals, such as `1 = 1`.
     Const(bool),
+    /// A boolean expression, such as `WHERE IF(a AND 1, 0, 1)`.
+    Expr(Box<Expr>),
 }
 
 /// Boolean `MATCH` or a modifier this slice rejects after the index check.
@@ -91,13 +94,94 @@ pub(crate) fn literal_predicate(column: String, op: CompareOp, value: String) ->
     Predicate::Compare(LiteralPredicate { column, op, value })
 }
 
+thread_local! {
+    static HIGH_NOT_PRECEDENCE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Remember whether this statement parses `NOT` tighter than `BETWEEN`.
+pub(crate) fn set_high_not_precedence(enabled: bool) -> bool {
+    HIGH_NOT_PRECEDENCE.with(|flag| {
+        let prev = flag.get();
+        flag.set(enabled);
+        prev
+    })
+}
+
+pub(crate) fn high_not_precedence() -> bool {
+    HIGH_NOT_PRECEDENCE.with(Cell::get)
+}
+
+/// MySQL `HIGH_NOT_PRECEDENCE`: `NOT a BETWEEN 1 AND 2` means `(NOT a) BETWEEN 1 AND 2`.
+pub(crate) fn rewrite_high_not_precedence(expr: &Expr) -> Expr {
+    match expr {
+        Expr::Between {
+            expr: inner,
+            negated: true,
+            low,
+            high,
+        } => Expr::Between {
+            expr: Box::new(Expr::UnaryOp {
+                op: sqlparser::ast::UnaryOperator::Not,
+                expr: Box::new(rewrite_high_not_precedence(inner)),
+            }),
+            negated: false,
+            low: Box::new(rewrite_high_not_precedence(low)),
+            high: Box::new(rewrite_high_not_precedence(high)),
+        },
+        Expr::UnaryOp {
+            op: sqlparser::ast::UnaryOperator::Not,
+            expr: inner,
+        } => {
+            let rewritten = rewrite_high_not_precedence(inner);
+            if let Expr::Between {
+                expr: between_expr,
+                negated: false,
+                low,
+                high,
+            } = rewritten
+            {
+                Expr::Between {
+                    expr: Box::new(Expr::UnaryOp {
+                        op: sqlparser::ast::UnaryOperator::Not,
+                        expr: between_expr,
+                    }),
+                    negated: false,
+                    low,
+                    high,
+                }
+            } else {
+                Expr::UnaryOp {
+                    op: sqlparser::ast::UnaryOperator::Not,
+                    expr: Box::new(rewritten),
+                }
+            }
+        }
+        Expr::Nested(inner) => Expr::Nested(Box::new(rewrite_high_not_precedence(inner))),
+        Expr::BinaryOp { left, op, right } => Expr::BinaryOp {
+            left: Box::new(rewrite_high_not_precedence(left)),
+            op: op.clone(),
+            right: Box::new(rewrite_high_not_precedence(right)),
+        },
+        other => other.clone(),
+    }
+}
+
+fn selection_for_parse(expr: &Expr) -> Expr {
+    if high_not_precedence() {
+        rewrite_high_not_precedence(expr)
+    } else {
+        expr.clone()
+    }
+}
+
 pub(crate) fn parse_where_filter(
     selection: Option<&Expr>,
 ) -> Result<Option<WhereFilter>, ExecError> {
     let Some(expr) = selection else {
         return Ok(None);
     };
-    Ok(Some(parse_or(expr)?))
+    let expr = selection_for_parse(expr);
+    Ok(Some(parse_or(&expr)?))
 }
 
 pub(crate) fn filter_rows(
@@ -106,9 +190,19 @@ pub(crate) fn filter_rows(
     filter: &WhereFilter,
     column_collations: &[Collation],
 ) -> Result<Vec<Row>, ExecError> {
+    filter_rows_with_session(rows, columns, filter, column_collations, None)
+}
+
+pub(crate) fn filter_rows_with_session(
+    rows: Vec<Row>,
+    columns: &[String],
+    filter: &WhereFilter,
+    column_collations: &[Collation],
+    session: Option<&Session>,
+) -> Result<Vec<Row>, ExecError> {
     Ok(rows
         .into_iter()
-        .filter(|r| row_matches_filter(r, columns, filter, column_collations))
+        .filter(|r| row_matches_filter(r, columns, filter, column_collations, session) == Tri::True)
         .collect())
 }
 
@@ -248,8 +342,36 @@ pub(crate) fn expr_column_name_public(expr: &Expr) -> Result<String, ExecError> 
     expr_column_name(expr)
 }
 
-pub(crate) fn row_matches_predicate(row: &Row, columns: &[String], pred: &Predicate) -> bool {
-    row_matches_predicate_impl(row, columns, pred, &[])
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Tri {
+    True,
+    False,
+    Unknown,
+}
+
+pub(crate) fn predicate_tri(
+    row: &Row,
+    columns: &[String],
+    pred: &Predicate,
+    session: Option<&Session>,
+) -> Tri {
+    row_matches_predicate_impl(row, columns, pred, &[], session)
+}
+
+fn tri_from_bool(value: bool) -> Tri {
+    if value {
+        Tri::True
+    } else {
+        Tri::False
+    }
+}
+
+pub(crate) fn tri_not(value: Tri) -> Tri {
+    match value {
+        Tri::True => Tri::False,
+        Tri::False => Tri::True,
+        Tri::Unknown => Tri::Unknown,
+    }
 }
 
 fn parse_predicate(expr: &Expr) -> Result<Predicate, ExecError> {
@@ -257,34 +379,46 @@ fn parse_predicate(expr: &Expr) -> Result<Predicate, ExecError> {
         return Ok(Predicate::Const(value));
     }
     match expr {
-        Expr::IsNull(inner) => Ok(Predicate::IsNull {
-            column: expr_column_name(inner)?,
-        }),
-        Expr::IsNotNull(inner) => Ok(Predicate::IsNotNull {
-            column: expr_column_name(inner)?,
-        }),
+        Expr::IsNull(inner) => match expr_column_name(inner) {
+            Ok(column) => Ok(Predicate::IsNull { column }),
+            Err(_) => Ok(Predicate::Expr(Box::new(expr.clone()))),
+        },
+        Expr::IsNotNull(inner) => match expr_column_name(inner) {
+            Ok(column) => Ok(Predicate::IsNotNull { column }),
+            Err(_) => Ok(Predicate::Expr(Box::new(expr.clone()))),
+        },
         Expr::Like {
             negated,
             expr: inner,
             pattern,
             escape_char: _,
             any: _,
-        } => Ok(Predicate::Like {
-            column: expr_column_name(inner)?,
-            pattern: expr_to_string(pattern)?,
-            negated: *negated,
-        }),
+        } => match expr_column_name(inner) {
+            Ok(column) => Ok(Predicate::Like {
+                column,
+                pattern: expr_to_string(pattern)?,
+                negated: *negated,
+            }),
+            Err(_) => Ok(Predicate::Expr(Box::new(expr.clone()))),
+        },
         Expr::Between {
             expr: inner,
             negated,
             low,
             high,
-        } => Ok(Predicate::Between {
-            column: expr_column_name(inner)?,
-            low: expr_to_string(low)?,
-            high: expr_to_string(high)?,
-            negated: *negated,
-        }),
+        } => match (
+            expr_column_name(inner),
+            expr_to_string(low),
+            expr_to_string(high),
+        ) {
+            (Ok(column), Ok(low), Ok(high)) => Ok(Predicate::Between {
+                column,
+                low,
+                high,
+                negated: *negated,
+            }),
+            _ => Ok(Predicate::Expr(Box::new(expr.clone()))),
+        },
         Expr::InList {
             expr: inner,
             list,
@@ -293,12 +427,15 @@ fn parse_predicate(expr: &Expr) -> Result<Predicate, ExecError> {
             let values = list
                 .iter()
                 .map(expr_to_string)
-                .collect::<Result<Vec<_>, _>>()?;
-            Ok(Predicate::In {
-                column: expr_column_name(inner)?,
-                values,
-                negated: *negated,
-            })
+                .collect::<Result<Vec<_>, _>>();
+            match (expr_column_name(inner), values) {
+                (Ok(column), Ok(values)) => Ok(Predicate::In {
+                    column,
+                    values,
+                    negated: *negated,
+                }),
+                _ => Ok(Predicate::Expr(Box::new(expr.clone()))),
+            }
         }
         Expr::MatchAgainst {
             columns,
@@ -308,7 +445,10 @@ fn parse_predicate(expr: &Expr) -> Result<Predicate, ExecError> {
             columns: columns.iter().map(|ident| ident.value.clone()).collect(),
             query: fulltext_query_from_match(match_value, opt_search_modifier.as_ref()),
         }),
-        _ => Ok(Predicate::Compare(parse_literal_predicate(expr)?)),
+        _ => match parse_literal_predicate(expr) {
+            Ok(pred) => Ok(Predicate::Compare(pred)),
+            Err(_) => Ok(Predicate::Expr(Box::new(expr.clone()))),
+        },
     }
 }
 
@@ -385,18 +525,49 @@ fn row_matches_filter(
     columns: &[String],
     filter: &WhereFilter,
     column_collations: &[Collation],
-) -> bool {
+    session: Option<&Session>,
+) -> Tri {
     match filter {
         WhereFilter::Pred(pred) => {
-            row_matches_predicate_impl(row, columns, pred, column_collations)
+            row_matches_predicate_impl(row, columns, pred, column_collations, session)
         }
-        WhereFilter::And(parts) => parts
-            .iter()
-            .all(|f| row_matches_filter(row, columns, f, column_collations)),
-        WhereFilter::Or(parts) => parts
-            .iter()
-            .any(|f| row_matches_filter(row, columns, f, column_collations)),
-        WhereFilter::Not(inner) => !row_matches_filter(row, columns, inner, column_collations),
+        WhereFilter::And(parts) => {
+            let mut saw_unknown = false;
+            for part in parts {
+                match row_matches_filter(row, columns, part, column_collations, session) {
+                    Tri::False => return Tri::False,
+                    Tri::Unknown => saw_unknown = true,
+                    Tri::True => {}
+                }
+            }
+            if saw_unknown {
+                Tri::Unknown
+            } else {
+                Tri::True
+            }
+        }
+        WhereFilter::Or(parts) => {
+            let mut saw_unknown = false;
+            for part in parts {
+                match row_matches_filter(row, columns, part, column_collations, session) {
+                    Tri::True => return Tri::True,
+                    Tri::Unknown => saw_unknown = true,
+                    Tri::False => {}
+                }
+            }
+            if saw_unknown {
+                Tri::Unknown
+            } else {
+                Tri::False
+            }
+        }
+        WhereFilter::Not(inner) => tri_not(row_matches_filter(
+            row,
+            columns,
+            inner,
+            column_collations,
+            session,
+        )),
     }
 }
 
@@ -405,7 +576,8 @@ fn row_matches_predicate_impl(
     columns: &[String],
     pred: &Predicate,
     column_collations: &[Collation],
-) -> bool {
+    session: Option<&Session>,
+) -> Tri {
     match pred {
         Predicate::Compare(p) => {
             let col_idx = columns
@@ -415,28 +587,42 @@ fn row_matches_predicate_impl(
                 Some(i) => row
                     .get(i)
                     .map(|cell| {
-                        let collation = collation_at(column_collations, i);
-                        compare_values(cell, p.op, &p.value, collation)
+                        if is_null_cell(cell) {
+                            Tri::Unknown
+                        } else {
+                            let collation = collation_at(column_collations, i);
+                            tri_from_bool(compare_values(cell, p.op, &p.value, collation))
+                        }
                     })
-                    .unwrap_or(false),
+                    .unwrap_or(Tri::False),
                 None => eval_predicate_key(row, columns, &p.column)
-                    .map(|cell| compare_values(&cell, p.op, &p.value, DEFAULT_COLLATION))
-                    .unwrap_or(false),
+                    .map(|cell| {
+                        if is_null_cell(&cell) {
+                            Tri::Unknown
+                        } else {
+                            tri_from_bool(compare_values(&cell, p.op, &p.value, DEFAULT_COLLATION))
+                        }
+                    })
+                    .unwrap_or(Tri::False),
             }
         }
         Predicate::IsNull { column } => {
             let col_idx = columns.iter().position(|c| c.eq_ignore_ascii_case(column));
-            col_idx
-                .and_then(|i| row.get(i))
-                .map(|cell| is_null_cell(cell.as_str()))
-                .unwrap_or(true)
+            tri_from_bool(
+                col_idx
+                    .and_then(|i| row.get(i))
+                    .map(|cell| is_null_cell(cell.as_str()))
+                    .unwrap_or(true),
+            )
         }
         Predicate::IsNotNull { column } => {
             let col_idx = columns.iter().position(|c| c.eq_ignore_ascii_case(column));
-            col_idx
-                .and_then(|i| row.get(i))
-                .map(|cell| !is_null_cell(cell.as_str()))
-                .unwrap_or(false)
+            tri_from_bool(
+                col_idx
+                    .and_then(|i| row.get(i))
+                    .map(|cell| !is_null_cell(cell.as_str()))
+                    .unwrap_or(false),
+            )
         }
         Predicate::Like {
             column,
@@ -445,16 +631,21 @@ fn row_matches_predicate_impl(
         } => {
             let col_idx = columns.iter().position(|c| c.eq_ignore_ascii_case(column));
             let matched = match col_idx {
-                Some(i) => row
-                    .get(i)
-                    .map(|cell| {
+                Some(i) => match row.get(i) {
+                    Some(cell) if is_null_cell(cell) => Tri::Unknown,
+                    Some(cell) => {
                         let collation = collation_at(column_collations, i);
-                        like_match(cell, pattern, collation)
-                    })
-                    .unwrap_or(false),
-                None => false,
+                        tri_from_bool(like_match(cell, pattern, collation))
+                    }
+                    None => Tri::False,
+                },
+                None => Tri::False,
             };
-            matched ^ *negated
+            if *negated {
+                tri_not(matched)
+            } else {
+                matched
+            }
         }
         Predicate::Between {
             column,
@@ -464,16 +655,21 @@ fn row_matches_predicate_impl(
         } => {
             let col_idx = columns.iter().position(|c| c.eq_ignore_ascii_case(column));
             let matched = match col_idx {
-                Some(i) => row
-                    .get(i)
-                    .map(|cell| {
+                Some(i) => match row.get(i) {
+                    Some(cell) if is_null_cell(cell) => Tri::Unknown,
+                    Some(cell) => {
                         let collation = collation_at(column_collations, i);
-                        between_inclusive(cell, low, high, collation)
-                    })
-                    .unwrap_or(false),
-                None => false,
+                        tri_from_bool(between_inclusive(cell, low, high, collation))
+                    }
+                    None => Tri::False,
+                },
+                None => Tri::False,
             };
-            matched ^ *negated
+            if *negated {
+                tri_not(matched)
+            } else {
+                matched
+            }
         }
         Predicate::In {
             column,
@@ -482,28 +678,38 @@ fn row_matches_predicate_impl(
         } => {
             let col_idx = columns.iter().position(|c| c.eq_ignore_ascii_case(column));
             let matched = match col_idx {
-                Some(i) => row
-                    .get(i)
-                    .map(|cell| {
+                Some(i) => match row.get(i) {
+                    Some(cell) if is_null_cell(cell) => Tri::Unknown,
+                    Some(cell) => {
                         let collation = collation_at(column_collations, i);
-                        values.iter().any(|v| collation.eq(cell, v))
-                    })
-                    .unwrap_or(false),
-                None => false,
+                        tri_from_bool(values.iter().any(|v| collation.eq(cell, v)))
+                    }
+                    None => Tri::False,
+                },
+                None => Tri::False,
             };
-            matched ^ *negated
+            if *negated {
+                tri_not(matched)
+            } else {
+                matched
+            }
         }
-        Predicate::Const(value) => *value,
-        Predicate::InSubquery { .. } | Predicate::Exists { .. } => false,
+        Predicate::Const(value) => tri_from_bool(*value),
+        Predicate::Expr(expr) => match eval_expr(row, columns, expr, session) {
+            Ok(value) if is_null_cell(&value) => Tri::Unknown,
+            Ok(value) => tri_from_bool(crate::expr::expr_is_truthy(&value)),
+            Err(_) => Tri::False,
+        },
+        Predicate::InSubquery { .. } | Predicate::Exists { .. } => Tri::False,
         Predicate::Fulltext {
             columns: match_columns,
             query,
         } => {
             let FulltextQuery::Boolean(query) = query else {
-                return false;
+                return Tri::False;
             };
             let text = match_document(row, columns, match_columns);
-            boolean_query_matches(&text, query)
+            tri_from_bool(boolean_query_matches(&text, query))
         }
     }
 }
@@ -536,6 +742,8 @@ fn non_null_literal(expr: &Expr) -> Option<String> {
 }
 
 fn compare_values(cell: &str, op: CompareOp, literal: &str, collation: Collation) -> bool {
+    let cell = sql_text(cell);
+    let literal = sql_text(literal);
     if let (Ok(a), Ok(b)) = (cell.parse::<i64>(), literal.parse::<i64>()) {
         return match op {
             CompareOp::Eq => a == b,
@@ -599,6 +807,14 @@ fn is_null_cell(cell: &str) -> bool {
     cell.is_empty()
 }
 
+fn sql_text(value: &str) -> &str {
+    if value == rusql_core::DISPLAY_EMPTY {
+        ""
+    } else {
+        value
+    }
+}
+
 pub(crate) fn literal_expr_to_string(expr: &Expr) -> Result<String, ExecError> {
     expr_to_string(expr)
 }
@@ -607,7 +823,20 @@ fn expr_to_string(expr: &Expr) -> Result<String, ExecError> {
     match expr {
         Expr::Value(Value::Null) => Ok(String::new()),
         Expr::Value(Value::Number(n, _)) => Ok(n.clone()),
-        Expr::Value(Value::SingleQuotedString(s)) => Ok(s.clone()),
+        Expr::Value(Value::SingleQuotedString(s) | Value::DoubleQuotedString(s)) => {
+            if s.is_empty() {
+                Ok(rusql_core::DISPLAY_EMPTY.to_string())
+            } else {
+                Ok(s.clone())
+            }
+        }
+        Expr::Value(Value::HexStringLiteral(hex)) => {
+            let digits = hex.trim_start_matches("0x").trim_start_matches("0X");
+            u64::from_str_radix(digits, 16)
+                .map(|n| n.to_string())
+                .map_err(|_| ExecError::Message(format!("unsupported hex literal: {hex}")))
+        }
+        Expr::Identifier(id) if id.value.eq_ignore_ascii_case("default") => Ok("DEFAULT".into()),
         other => Err(ExecError::Message(format!("unsupported expr: {other:?}"))),
     }
 }
@@ -679,6 +908,74 @@ mod tests {
         let out = filter_sql("SELECT * FROM t WHERE name = 'ALICE'");
         assert_eq!(out.len(), 1);
         assert_eq!(out[0][1], "alice");
+    }
+
+    #[test]
+    fn where_drops_unknown_not() {
+        let columns = vec!["a".into()];
+        let rows = vec![vec!["0".into()], vec!["1".into()], vec![String::new()]];
+        let stmt = parse("SELECT a FROM t WHERE NOT (a AND 1)")
+            .unwrap()
+            .into_iter()
+            .next()
+            .unwrap();
+        let sqlparser::ast::Statement::Query(q) = stmt else {
+            panic!("expected query");
+        };
+        let sqlparser::ast::SetExpr::Select(select) = q.body.as_ref() else {
+            panic!("expected select");
+        };
+        let filter = parse_where_filter(select.selection.as_ref())
+            .unwrap()
+            .unwrap();
+        let out = filter_rows(rows, &columns, &filter, &[]).unwrap();
+        assert_eq!(out, vec![vec!["0".to_string()]]);
+    }
+
+    #[test]
+    fn where_not_parenthesized_between_drops_null() {
+        let columns = vec!["a".into()];
+        let rows = vec![vec!["0".into()], vec!["1".into()], vec![String::new()]];
+        let stmt = parse("SELECT a FROM t WHERE NOT (a BETWEEN 2 AND 3)")
+            .unwrap()
+            .into_iter()
+            .next()
+            .unwrap();
+        let sqlparser::ast::Statement::Query(q) = stmt else {
+            panic!("expected query");
+        };
+        let sqlparser::ast::SetExpr::Select(select) = q.body.as_ref() else {
+            panic!("expected select");
+        };
+        let filter = parse_where_filter(select.selection.as_ref())
+            .unwrap()
+            .unwrap();
+        let out = filter_rows(rows, &columns, &filter, &[]).unwrap();
+        assert_eq!(out, vec![vec!["0".to_string()], vec!["1".to_string()]]);
+    }
+
+    #[test]
+    fn high_not_precedence_rewrites_not_between() {
+        let columns = vec!["a".into()];
+        let rows = vec![vec!["0".into()], vec!["1".into()], vec![String::new()]];
+        let stmt = parse("SELECT a FROM t WHERE NOT a BETWEEN 2 AND 3")
+            .unwrap()
+            .into_iter()
+            .next()
+            .unwrap();
+        let sqlparser::ast::Statement::Query(q) = stmt else {
+            panic!("expected query");
+        };
+        let sqlparser::ast::SetExpr::Select(select) = q.body.as_ref() else {
+            panic!("expected select");
+        };
+        let prev = set_high_not_precedence(true);
+        let filter = parse_where_filter(select.selection.as_ref())
+            .unwrap()
+            .unwrap();
+        set_high_not_precedence(prev);
+        let out = filter_rows(rows, &columns, &filter, &[]).unwrap();
+        assert!(out.is_empty());
     }
 
     #[test]

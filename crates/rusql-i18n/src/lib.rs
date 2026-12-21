@@ -124,6 +124,22 @@ pub mod messages {
         tr("sql.parse_error").replace("%{detail}", detail)
     }
 
+    pub fn sql_empty_query() -> String {
+        tr("sql.empty_query")
+    }
+
+    pub fn sql_invalid_group_function() -> String {
+        tr("sql.invalid_group_function")
+    }
+
+    pub fn sql_not_in_group_by(name: &str) -> String {
+        tr("sql.not_in_group_by").replace("%{name}", name)
+    }
+
+    pub fn sql_union_order_table(name: &str) -> String {
+        tr("sql.union_order_table").replace("%{name}", name)
+    }
+
     pub fn sql_syntax_error(near: &str, line: u32) -> String {
         tr("sql.syntax_error")
             .replace("%{near}", near)
@@ -268,6 +284,16 @@ pub mod messages {
 
     pub fn sql_column_cannot_be_null(name: &str) -> String {
         tr("sql.column_cannot_be_null").replace("%{name}", name)
+    }
+
+    pub fn sql_incorrect_date_value(value: &str, name: &str) -> String {
+        tr("sql.incorrect_date_value")
+            .replace("%{value}", value)
+            .replace("%{name}", name)
+    }
+
+    pub fn sql_incorrect_execute_arguments() -> String {
+        tr("sql.incorrect_execute_arguments")
     }
 
     pub fn sql_drop_index_not_found(index: &str, _table: &str) -> String {

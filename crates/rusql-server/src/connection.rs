@@ -1056,6 +1056,8 @@ where
 fn session_requests_semi_sync(session: &Session) -> bool {
     session
         .user_vars
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
         .get(RPL_SEMI_SYNC_SLAVE_VAR)
         .is_some_and(|value| semi_sync_slave_requested(value))
 }
@@ -1719,6 +1721,7 @@ where
         return Ok(());
     }
 
+    session.statement_sql = sql.to_string();
     let statements = match parse_for_session(sql, &session.user, &session.host) {
         Ok(s) => s,
         Err(e) => {
@@ -1727,6 +1730,16 @@ where
             return Ok(());
         }
     };
+    if statements.is_empty() {
+        if sql_is_empty_query(sql) {
+            let err = err_packet(1065, &rusql_i18n::messages::sql_empty_query());
+            write_packets(stream, seq_start, &[err]).await?;
+            return Ok(());
+        }
+        let ok = ok_packet_for_client(0, session.last_insert_id, client_caps);
+        write_packets(stream, seq_start, &[ok]).await?;
+        return Ok(());
+    }
 
     let mut all_results = Vec::new();
     for stmt in statements {
@@ -2250,6 +2263,10 @@ where
         release_session_row_locks(open_txns, row_locks, session.id);
     }
     Ok(())
+}
+
+fn sql_is_empty_query(sql: &str) -> bool {
+    sql.chars().all(|ch| ch.is_whitespace() || ch == ';')
 }
 
 fn unix_now() -> u64 {

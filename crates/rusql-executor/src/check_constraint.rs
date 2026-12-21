@@ -66,6 +66,7 @@ mod tests {
             table_stats: None,
             engine_name: None,
             temporary: false,
+            comment: None,
             check_constraints: vec![CheckConstraintMeta {
                 name: None,
                 expression_sql: "n > 0".into(),

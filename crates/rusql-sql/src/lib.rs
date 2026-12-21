@@ -89,7 +89,7 @@ use show_table_status::rewrite_show_table_status;
 use show_triggers::rewrite_show_triggers;
 use show_warnings::rewrite_show_warnings;
 use sql_calc_found_rows::rewrite_sql_calc_found_rows;
-use sqlparser::ast::Statement;
+use sqlparser::ast::{Ident, ObjectName, OneOrManyWithParens, SelectItem, SetExpr, Statement};
 use sqlparser::dialect::MySqlDialect;
 use sqlparser::parser::Parser;
 use user_var_assign::rewrite_user_var_assign;
@@ -279,6 +279,8 @@ fn number_after(text: &str, tag: &str) -> Option<u32> {
 /// Parse a SQL string into AST statements (MySQL dialect).
 pub fn parse(sql: &str) -> Result<Vec<Statement>, SqlError> {
     fulltext::reset_create_index_fulltext();
+    UPDATE_IGNORE.with(|flag| flag.set(false));
+    INDEX_COMMENTS.with(|slot| slot.borrow_mut().clear());
     if let Some(err) = try_reject_plugin(sql) {
         return Err(err);
     }
@@ -367,7 +369,682 @@ pub fn parse(sql: &str) -> Result<Vec<Statement>, SqlError> {
     let sql = rename_table_multi::rewrite_rename_table_multi(&sql)?;
     let sql = spatial_srid::rewrite_spatial_column_srid(&sql);
     let sql = rewrite_mysql_cast_syntax(&sql).unwrap_or(sql);
+    let sql = rewrite_update_ignore(&sql).unwrap_or(sql);
+    let sql = rewrite_update_limit(&sql).unwrap_or(sql);
+    let sql = rewrite_check_table(&sql).unwrap_or(sql);
+    let sql = rewrite_char_binary(&sql).unwrap_or(sql);
+    let sql = rewrite_index_comment(&sql).unwrap_or(sql);
+    let sql = rewrite_zerofill(&sql).unwrap_or(sql);
+    let sql = rewrite_mysql_bit_ops(&sql).unwrap_or(sql);
+    let sql = rewrite_index_hint(&sql).unwrap_or(sql);
+    if let Some(stmt) = parse_multi_user_set(&sql)? {
+        return Ok(vec![stmt]);
+    }
+    let sql = rewrite_index_prefix(&sql).unwrap_or(sql);
+    let sql = rewrite_binary_introducer(&sql).unwrap_or(sql);
     parse_dialect(&sql)
+}
+
+/// sqlparser rejects the `binary expr` introducer. Drop the keyword so the
+/// following expression still parses; binary collation is not applied yet.
+fn rewrite_binary_introducer(sql: &str) -> Option<String> {
+    let lower = sql.to_ascii_lowercase();
+    if !lower.contains("binary ") {
+        return None;
+    }
+    let mut out = String::with_capacity(sql.len());
+    let bytes = sql.as_bytes();
+    let mut i = 0;
+    let mut changed = false;
+    while i < sql.len() {
+        if matches!(bytes.get(i), Some(b'\'' | b'"' | b'`')) {
+            let end = end_sql_quoted(sql, i);
+            out.push_str(&sql[i..end]);
+            i = end;
+            continue;
+        }
+        if lower[i..].starts_with("binary ") && (i == 0 || !is_sql_ident_byte(bytes[i - 1])) {
+            i += "binary ".len();
+            changed = true;
+            continue;
+        }
+        let ch = sql[i..].chars().next()?;
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    changed.then_some(out)
+}
+
+/// sqlparser rejects a prefix length in `KEY name (col(10))`.
+fn rewrite_index_prefix(sql: &str) -> Option<String> {
+    let lower = sql.to_ascii_lowercase();
+    if !lower.contains("key") && !lower.contains("index") {
+        return None;
+    }
+    let mut out = String::with_capacity(sql.len());
+    let bytes = sql.as_bytes();
+    let mut i = 0;
+    let mut changed = false;
+    while i < sql.len() {
+        if matches!(bytes.get(i), Some(b'\'' | b'"' | b'`')) {
+            let end = end_sql_quoted(sql, i);
+            out.push_str(&sql[i..end]);
+            i = end;
+            continue;
+        }
+        if bytes[i] == b'(' && i > 0 && is_sql_ident_byte(bytes[i - 1]) {
+            let mut j = i + 1;
+            let start_digits = j;
+            while j < bytes.len() && bytes[j].is_ascii_digit() {
+                j += 1;
+            }
+            if j > start_digits && bytes.get(j) == Some(&b')') && looks_like_index_prefix(sql, i) {
+                i = j + 1;
+                changed = true;
+                continue;
+            }
+        }
+        let ch = sql[i..].chars().next()?;
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    changed.then_some(out)
+}
+
+fn looks_like_index_prefix(sql: &str, open: usize) -> bool {
+    let before = sql[..open].to_ascii_lowercase();
+    let trimmed = before.trim_end();
+    let ident_start = trimmed
+        .rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .map(|n| n + 1)
+        .unwrap_or(0);
+    let head = trimmed[..ident_start].trim_end();
+    head.ends_with("key") || head.ends_with("index") || head.ends_with(',') || head.ends_with('(')
+}
+
+/// sqlparser keeps only the first name in `SET @a=1, @b=2`.
+/// Build one `SetVariable` so the client still receives a single OK packet.
+fn parse_multi_user_set(sql: &str) -> Result<Option<Statement>, SqlError> {
+    let Some((names, values)) = split_multi_user_set(sql) else {
+        return Ok(None);
+    };
+    let mut variables = Vec::new();
+    let mut exprs = Vec::new();
+    for (name, value) in names.into_iter().zip(values) {
+        variables.push(ObjectName(vec![Ident::new(name)]));
+        let stmts = parse_dialect(&format!("SELECT {value}"))?;
+        let Statement::Query(query) = stmts.into_iter().next().ok_or_else(|| {
+            SqlError::from_parse_err(
+                &value,
+                sqlparser::parser::ParserError::ParserError(
+                    "empty user variable assignment".into(),
+                ),
+            )
+        })?
+        else {
+            return Ok(None);
+        };
+        let SetExpr::Select(select) = query.body.as_ref() else {
+            return Ok(None);
+        };
+        let Some(SelectItem::UnnamedExpr(expr)) = select.projection.first() else {
+            return Ok(None);
+        };
+        exprs.push(expr.clone());
+    }
+    Ok(Some(Statement::SetVariable {
+        local: false,
+        hivevar: false,
+        variables: OneOrManyWithParens::Many(variables),
+        value: exprs,
+    }))
+}
+
+fn split_multi_user_set(sql: &str) -> Option<(Vec<String>, Vec<String>)> {
+    let trimmed = sql.trim();
+    let upper = trimmed.to_ascii_uppercase();
+    if !upper.starts_with("SET @") || !trimmed.contains(',') {
+        return None;
+    }
+    let body = trimmed[3..].trim().trim_end_matches(';');
+    let mut parts = Vec::new();
+    let mut start = 0;
+    let bytes = body.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if matches!(bytes[i], b'\'' | b'"' | b'`') {
+            i = end_sql_quoted(body, i);
+            continue;
+        }
+        if bytes[i] == b',' {
+            parts.push(body[start..i].trim());
+            start = i + 1;
+        }
+        i += 1;
+    }
+    parts.push(body[start..].trim());
+    if parts.len() < 2
+        || parts
+            .iter()
+            .any(|part| !part.starts_with('@') || !part.contains('='))
+    {
+        return None;
+    }
+    let mut names = Vec::new();
+    let mut values = Vec::new();
+    for part in parts {
+        let (name, value) = part.split_once('=')?;
+        let name = name.trim().trim_end_matches(':').trim();
+        let value = value.trim();
+        if name.is_empty() || value.is_empty() || name.contains(',') {
+            return None;
+        }
+        names.push(name.to_string());
+        values.push(value.to_string());
+    }
+    Some((names, values))
+}
+
+/// sqlparser rejects MySQL `IGNORE INDEX` / `USE INDEX` / `FORCE INDEX` table hints.
+fn rewrite_index_hint(sql: &str) -> Option<String> {
+    let lower = sql.to_ascii_lowercase();
+    if !lower.contains(" index") {
+        return None;
+    }
+    let mut out = String::with_capacity(sql.len());
+    let bytes = sql.as_bytes();
+    let mut i = 0;
+    let mut changed = false;
+    while i < sql.len() {
+        if matches!(bytes.get(i), Some(b'\'' | b'"' | b'`')) {
+            let end = end_sql_quoted(sql, i);
+            out.push_str(&sql[i..end]);
+            i = end;
+            continue;
+        }
+        let rest = &lower[i..];
+        let hint = ["ignore index", "use index", "force index"]
+            .into_iter()
+            .find(|word| rest.starts_with(word));
+        if let Some(word) = hint {
+            let after = skip_sql_space(sql, i + word.len());
+            if bytes.get(after) == Some(&b'(') {
+                if let Some(close) = matching_paren(sql, after) {
+                    i = close + 1;
+                    changed = true;
+                    continue;
+                }
+            }
+        }
+        let ch = sql[i..].chars().next()?;
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    changed.then_some(out)
+}
+
+/// sqlparser 0.53 rejects `ZEROFILL`. Keep the display width in a column comment
+/// so INSERT can store the zero-padded value MySQL returns from a ZEROFILL column.
+fn rewrite_zerofill(sql: &str) -> Option<String> {
+    let lower = sql.to_ascii_lowercase();
+    if !lower.contains("zerofill") {
+        return None;
+    }
+    let mut out = String::with_capacity(sql.len() + 32);
+    let bytes = sql.as_bytes();
+    let mut i = 0;
+    let mut changed = false;
+    while i < sql.len() {
+        if matches!(bytes.get(i), Some(b'\'' | b'"' | b'`')) {
+            let end = end_sql_quoted(sql, i);
+            out.push_str(&sql[i..end]);
+            i = end;
+            continue;
+        }
+        if lower[i..].starts_with("zerofill")
+            && (i == 0 || !is_sql_ident_byte(bytes[i - 1]))
+            && (i + 8 == sql.len() || !is_sql_ident_byte(bytes[i + 8]))
+        {
+            let width = zerofill_width_before(&out).unwrap_or(0);
+            out.push_str(&format!(" COMMENT '__rusql_zf{width}'"));
+            i += 8;
+            changed = true;
+            continue;
+        }
+        let ch = sql[i..].chars().next()?;
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    changed.then_some(out)
+}
+
+fn zerofill_width_before(sql: &str) -> Option<usize> {
+    let bytes = sql.as_bytes();
+    let mut i = bytes.len();
+    while i > 0 && bytes[i - 1].is_ascii_whitespace() {
+        i -= 1;
+    }
+    if i == 0 || bytes[i - 1] != b')' {
+        return None;
+    }
+    let close = i - 1;
+    let mut j = close;
+    while j > 0 && bytes[j - 1].is_ascii_digit() {
+        j -= 1;
+    }
+    if j == 0 || bytes[j - 1] != b'(' || j == close {
+        return None;
+    }
+    sql[j..close].parse().ok()
+}
+
+fn is_sql_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+/// sqlparser's MySQL dialect does not parse `<<`, `>>`, or unary `~`.
+fn rewrite_mysql_bit_ops(sql: &str) -> Option<String> {
+    if !sql.contains("<<") && !sql.contains(">>") && !sql.contains('~') {
+        return None;
+    }
+    let mut current = sql.to_string();
+    let mut changed = false;
+    for _ in 0..32 {
+        let Some(next) = rewrite_one_bit_op(&current) else {
+            break;
+        };
+        current = next;
+        changed = true;
+    }
+    changed.then_some(current)
+}
+
+fn rewrite_one_bit_op(sql: &str) -> Option<String> {
+    let bytes = sql.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if matches!(bytes[i], b'\'' | b'"' | b'`') {
+            i = end_sql_quoted(sql, i);
+            continue;
+        }
+        if bytes[i] == b'~' {
+            let start = skip_sql_space(sql, i + 1);
+            let end = bit_primary_end(sql, start)?;
+            let mut out = String::new();
+            out.push_str(&sql[..i]);
+            out.push_str("BIT_NOT(");
+            out.push_str(&sql[start..end]);
+            out.push(')');
+            out.push_str(&sql[end..]);
+            return Some(out);
+        }
+        if i + 1 < bytes.len() && (sql[i..].starts_with("<<") || sql[i..].starts_with(">>")) {
+            let left_start = bit_primary_start(sql, i)?;
+            let right_start = skip_sql_space(sql, i + 2);
+            let right_end = bit_shift_right_end(sql, right_start)?;
+            let op = if sql[i..].starts_with("<<") {
+                "<<"
+            } else {
+                ">>"
+            };
+            let mut out = String::new();
+            out.push_str(&sql[..left_start]);
+            out.push_str("BIT_SHIFT( ");
+            out.push_str(&sql[left_start..i]);
+            out.push_str(", '");
+            out.push_str(op);
+            out.push_str("', ");
+            out.push_str(&sql[right_start..right_end]);
+            out.push(')');
+            out.push_str(&sql[right_end..]);
+            return Some(out);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn skip_sql_space(sql: &str, mut i: usize) -> usize {
+    let bytes = sql.as_bytes();
+    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    i
+}
+
+fn bit_primary_end(sql: &str, start: usize) -> Option<usize> {
+    let bytes = sql.as_bytes();
+    if start >= bytes.len() {
+        return None;
+    }
+    if bytes[start] == b'(' {
+        return Some(matching_paren(sql, start)? + 1);
+    }
+    let mut i = start;
+    if bytes[i] == b'+' || bytes[i] == b'-' {
+        i += 1;
+    }
+    if i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
+        while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
+            i += 1;
+        }
+        return Some(i);
+    }
+    if i < bytes.len() && (is_sql_ident_byte(bytes[i]) || bytes[i] == b'`') {
+        if bytes[i] == b'`' {
+            return Some(end_sql_quoted(sql, i));
+        }
+        while i < bytes.len() && is_sql_ident_byte(bytes[i]) {
+            i += 1;
+        }
+        if i < bytes.len() && bytes[i] == b'(' {
+            return Some(matching_paren(sql, i)? + 1);
+        }
+        return Some(i);
+    }
+    None
+}
+
+fn bit_primary_start(sql: &str, op_at: usize) -> Option<usize> {
+    let bytes = sql.as_bytes();
+    let mut i = op_at;
+    while i > 0 && bytes[i - 1].is_ascii_whitespace() {
+        i -= 1;
+    }
+    if i == 0 {
+        return None;
+    }
+    if bytes[i - 1] == b')' {
+        let mut depth = 0i32;
+        let mut j = i;
+        while j > 0 {
+            j -= 1;
+            match bytes[j] {
+                b')' => depth += 1,
+                b'(' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(j);
+                    }
+                }
+                _ => {}
+            }
+        }
+        return None;
+    }
+    let mut j = i;
+    while j > 0 && (is_sql_ident_byte(bytes[j - 1]) || bytes[j - 1] == b'.') {
+        j -= 1;
+    }
+    if j == i {
+        None
+    } else {
+        Some(j)
+    }
+}
+
+/// Right side of `<<` includes `+`/`-` because MySQL shift binds looser than addition.
+fn bit_shift_right_end(sql: &str, start: usize) -> Option<usize> {
+    let mut end = bit_primary_end(sql, start)?;
+    loop {
+        let next = skip_sql_space(sql, end);
+        let bytes = sql.as_bytes();
+        if next < bytes.len() && matches!(bytes[next], b'+' | b'-' | b'*' | b'/' | b'%') {
+            let rhs = skip_sql_space(sql, next + 1);
+            end = bit_primary_end(sql, rhs)?;
+            continue;
+        }
+        return Some(end);
+    }
+}
+
+thread_local! {
+    static UPDATE_IGNORE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// True when the last `parse()` rewrote `UPDATE IGNORE`.
+pub fn take_update_ignore() -> bool {
+    UPDATE_IGNORE.with(|flag| {
+        let value = flag.get();
+        flag.set(false);
+        value
+    })
+}
+
+thread_local! {
+    static UPDATE_LIMIT: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// `LIMIT` stripped from the last `UPDATE ... LIMIT n`, if any.
+pub fn take_update_limit() -> Option<usize> {
+    UPDATE_LIMIT.with(|limit| {
+        let value = limit.get();
+        limit.set(None);
+        value
+    })
+}
+
+/// sqlparser rejects `UPDATE ... LIMIT n`. The limit is applied by the executor.
+fn rewrite_update_limit(sql: &str) -> Option<String> {
+    UPDATE_LIMIT.with(|limit| limit.set(None));
+    let trimmed = sql.trim();
+    let upper = trimmed.to_ascii_uppercase();
+    if !upper.starts_with("UPDATE ") {
+        return None;
+    }
+    let at = upper.rfind(" LIMIT ")?;
+    let tail = trimmed[at + " LIMIT ".len()..]
+        .trim()
+        .trim_end_matches(';')
+        .trim();
+    let n: usize = tail.parse().ok()?;
+    UPDATE_LIMIT.with(|limit| limit.set(Some(n)));
+    Some(trimmed[..at].to_string())
+}
+
+/// sqlparser has no `CHECK TABLE`. Return the MySQL status row shape.
+fn rewrite_check_table(sql: &str) -> Option<String> {
+    let trimmed = sql.trim().trim_end_matches(';').trim();
+    let upper = trimmed.to_ascii_uppercase();
+    let rest = upper.strip_prefix("CHECK TABLE ")?;
+    let names = trimmed[trimmed.len() - rest.len()..].trim();
+    if names.is_empty() || names.contains(';') {
+        return None;
+    }
+    let mut selects = Vec::new();
+    for name in names.split(',') {
+        let name = name.trim().trim_matches('`');
+        if name.is_empty()
+            || !name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
+        {
+            return None;
+        }
+        let label = if name.contains('.') {
+            format!("'{name}'")
+        } else {
+            format!("CONCAT(DATABASE(), '.{name}')")
+        };
+        selects.push(format!(
+            "SELECT {label} AS `Table`, 'check' AS Op, 'status' AS Msg_type, 'OK' AS Msg_text"
+        ));
+    }
+    Some(selects.join(" UNION ALL "))
+}
+
+fn rewrite_update_ignore(sql: &str) -> Option<String> {
+    let trimmed = sql.trim_start();
+    let lead = sql.len() - trimmed.len();
+    let upper = trimmed.to_ascii_uppercase();
+    if !upper.starts_with("UPDATE IGNORE ") && !upper.starts_with("UPDATE IGNORE\t") {
+        UPDATE_IGNORE.with(|flag| flag.set(false));
+        return None;
+    }
+    UPDATE_IGNORE.with(|flag| flag.set(true));
+    let mut out = String::with_capacity(sql.len());
+    out.push_str(&sql[..lead]);
+    out.push_str("UPDATE ");
+    out.push_str(trimmed["UPDATE IGNORE".len()..].trim_start());
+    Some(out)
+}
+
+/// sqlparser rejects `CHAR(20) BINARY`. The column stays a character column.
+fn rewrite_char_binary(sql: &str) -> Option<String> {
+    let lower = sql.to_ascii_lowercase();
+    if !lower.contains("binary") {
+        return None;
+    }
+    let mut out = String::with_capacity(sql.len());
+    let bytes = sql.as_bytes();
+    let mut i = 0;
+    let mut changed = false;
+    while i < sql.len() {
+        let rest = &lower[i..];
+        let keyword = ["varchar", "character", "char"]
+            .into_iter()
+            .find(|word| rest.starts_with(word));
+        if let Some(word) = keyword {
+            let after = i + word.len();
+            let mut j = after;
+            while bytes.get(j).is_some_and(|b| b.is_ascii_whitespace()) {
+                j += 1;
+            }
+            if bytes.get(j) == Some(&b'(') {
+                if let Some(close) = sql[j..].find(')') {
+                    j += close + 1;
+                }
+            }
+            let mut k = j;
+            while bytes.get(k).is_some_and(|b| b.is_ascii_whitespace()) {
+                k += 1;
+            }
+            if lower[k..].starts_with("binary")
+                && !lower[k + 6..]
+                    .chars()
+                    .next()
+                    .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            {
+                out.push_str(&sql[i..j]);
+                i = k + "binary".len();
+                changed = true;
+                continue;
+            }
+        }
+        let ch = sql[i..].chars().next()?;
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    changed.then_some(out)
+}
+
+thread_local! {
+    static INDEX_COMMENTS: std::cell::RefCell<Vec<(String, String)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Comments stripped from the last parse of `INDEX ... COMMENT '...'`, in SQL order.
+pub fn take_index_comments() -> Vec<(String, String)> {
+    INDEX_COMMENTS.with(|slot| slot.replace(Vec::new()))
+}
+
+/// sqlparser rejects `INDEX name (cols) COMMENT '...'`.
+/// Column comments and the table comment stay in the statement.
+fn rewrite_index_comment(sql: &str) -> Option<String> {
+    INDEX_COMMENTS.with(|slot| slot.borrow_mut().clear());
+    let lower = sql.to_ascii_lowercase();
+    if !lower.contains("comment") || !(lower.contains("index") || lower.contains("key")) {
+        return None;
+    }
+    let mut out = String::with_capacity(sql.len());
+    let bytes = sql.as_bytes();
+    let mut i = 0;
+    let mut changed = false;
+    while i < sql.len() {
+        if matches!(bytes.get(i), Some(b'\'' | b'"' | b'`')) {
+            let end = end_sql_quoted(sql, i);
+            out.push_str(&sql[i..end]);
+            i = end;
+            continue;
+        }
+        let index_comment = lower[i..].starts_with("comment")
+            && (i == 0 || !is_sql_ident_byte(bytes[i - 1]))
+            && index_comment_follows_index_list(sql, i);
+        if index_comment {
+            let mut k = i + "comment".len();
+            while bytes.get(k).is_some_and(|b| b.is_ascii_whitespace()) {
+                k += 1;
+            }
+            if bytes.get(k) == Some(&b'=') {
+                k += 1;
+                while bytes.get(k).is_some_and(|b| b.is_ascii_whitespace()) {
+                    k += 1;
+                }
+            }
+            if matches!(bytes.get(k), Some(b'\'' | b'"')) {
+                let end = end_sql_quoted(sql, k);
+                let raw = &sql[k + 1..end.saturating_sub(1)];
+                let name = index_name_before_comment(sql, i);
+                INDEX_COMMENTS.with(|slot| slot.borrow_mut().push((name, raw.to_string())));
+                i = end;
+                changed = true;
+                continue;
+            }
+        }
+        let ch = sql[i..].chars().next()?;
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    changed.then_some(out)
+}
+
+/// True when `COMMENT` follows the closing `)` of an index column list.
+fn index_comment_follows_index_list(sql: &str, comment_at: usize) -> bool {
+    let before = sql[..comment_at].trim_end();
+    if !before.ends_with(')') {
+        return false;
+    }
+    let close = before.len() - 1;
+    let Some(open) = matching_open_paren(sql, close) else {
+        return false;
+    };
+    looks_like_index_prefix(sql, open)
+}
+
+fn matching_open_paren(sql: &str, close: usize) -> Option<usize> {
+    let bytes = sql.as_bytes();
+    let mut depth = 0i32;
+    let mut i = close + 1;
+    while i > 0 {
+        i -= 1;
+        match bytes[i] {
+            b')' => depth += 1,
+            b'(' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn index_name_before_comment(sql: &str, comment_at: usize) -> String {
+    let before = sql[..comment_at].trim_end();
+    let Some(close) = before.rfind(')') else {
+        return String::new();
+    };
+    let Some(open) = matching_open_paren(sql, close) else {
+        return String::new();
+    };
+    let head = sql[..open].trim_end();
+    let start = head
+        .rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '`'))
+        .map(|n| n + 1)
+        .unwrap_or(0);
+    head[start..].trim_matches('`').to_string()
 }
 
 /// SQLTools lists columns with `CAST(expr AS CHAR CHARACTER SET utf8)` and
@@ -376,10 +1053,71 @@ pub fn parse(sql: &str) -> Result<Vec<Statement>, SqlError> {
 fn rewrite_mysql_cast_syntax(sql: &str) -> Option<String> {
     let unsigned = rewrite_cast_as_unsigned(sql);
     let base = unsigned.as_deref().unwrap_or(sql);
+    let signed = rewrite_cast_as_signed_integer(base);
+    let base = signed.as_deref().unwrap_or(base);
     match rewrite_cast_char_charset(base) {
         Some(rewritten) => Some(rewritten),
-        None => unsigned,
+        None => signed.or(unsigned),
     }
+}
+
+/// sqlparser rejects `CAST(expr AS SIGNED INTEGER)`.
+fn rewrite_cast_as_signed_integer(sql: &str) -> Option<String> {
+    let lower = sql.to_ascii_lowercase();
+    if !lower.contains("signed") {
+        return None;
+    }
+    let mut out = String::with_capacity(sql.len());
+    let bytes = sql.as_bytes();
+    let mut i = 0;
+    let mut changed = false;
+    while i < sql.len() {
+        if let Some(end) = skip_sql_comment(sql, i) {
+            out.push_str(&sql[i..end]);
+            i = end;
+            continue;
+        }
+        if matches!(bytes.get(i), Some(b'\'' | b'"' | b'`')) {
+            let end = end_sql_quoted(sql, i);
+            out.push_str(&sql[i..end]);
+            i = end;
+            continue;
+        }
+        if let Some(end) = match_as_signed_integer(&lower, i) {
+            out.push_str(" AS BIGINT");
+            i = end;
+            changed = true;
+            continue;
+        }
+        let ch = sql[i..].chars().next().unwrap_or('\u{FFFD}');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    changed.then_some(out)
+}
+
+fn match_as_signed_integer(lower: &str, i: usize) -> Option<usize> {
+    if !word_at(lower, i, "as") {
+        return None;
+    }
+    let bytes = lower.as_bytes();
+    let mut j = i + 2;
+    let ws_start = j;
+    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+        j += 1;
+    }
+    if j == ws_start || !word_at(lower, j, "signed") {
+        return None;
+    }
+    j += "signed".len();
+    let ws = j;
+    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+        j += 1;
+    }
+    if j == ws || !word_at(lower, j, "integer") {
+        return None;
+    }
+    Some(j + "integer".len())
 }
 
 fn rewrite_cast_as_unsigned(sql: &str) -> Option<String> {
@@ -401,7 +1139,7 @@ fn rewrite_cast_as_unsigned(sql: &str) -> Option<String> {
             continue;
         }
         if let Some(end) = match_as_unsigned(&lower, i) {
-            out.push_str(" AS BIGINT");
+            out.push_str(" AS BIGINT UNSIGNED");
             i = end;
             changed = true;
             continue;
@@ -585,7 +1323,15 @@ fn match_as_unsigned(lower: &str, i: usize) -> Option<usize> {
     if !word_at(lower, j, "unsigned") {
         return None;
     }
-    Some(j + "unsigned".len())
+    j += "unsigned".len();
+    let ws = j;
+    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+        j += 1;
+    }
+    if j > ws && word_at(lower, j, "integer") {
+        j += "integer".len();
+    }
+    Some(j)
 }
 
 fn word_at(lower: &str, i: usize, word: &str) -> bool {
@@ -669,6 +1415,120 @@ pub fn parse_for_session(sql: &str, user: &str, host: &str) -> Result<Vec<Statem
         return parse_dialect(&rewritten);
     }
     parse(sql)
+}
+
+/// Result column names taken from the SELECT list text, preserving keyword case.
+pub fn select_list_source_names(sql: &str) -> Option<Vec<String>> {
+    let trimmed = sql.trim().trim_end_matches(';').trim();
+    let upper = trimmed.to_ascii_uppercase();
+    let select_at = upper.find("SELECT")?;
+    if select_at != 0 && !upper[..select_at].chars().all(char::is_whitespace) {
+        return None;
+    }
+    let mut i = select_at + "SELECT".len();
+    let bytes = trimmed.as_bytes();
+    while bytes.get(i).is_some_and(|b| b.is_ascii_whitespace()) {
+        i += 1;
+    }
+    for prefix in ["DISTINCT", "ALL"] {
+        if upper[i..].starts_with(prefix)
+            && upper[i + prefix.len()..]
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_whitespace())
+        {
+            i += prefix.len();
+            while bytes.get(i).is_some_and(|b| b.is_ascii_whitespace()) {
+                i += 1;
+            }
+        }
+    }
+    let list_start = i;
+    let mut depth = 0i32;
+    let mut end = trimmed.len();
+    while i < trimmed.len() {
+        if matches!(bytes[i], b'\'' | b'"' | b'`') {
+            i = end_sql_quoted(trimmed, i);
+            continue;
+        }
+        match bytes[i] {
+            b'(' => depth += 1,
+            b')' => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 {
+            let rest = &upper[i..];
+            if rest.starts_with(" FROM ")
+                || rest.starts_with(" WHERE ")
+                || rest.starts_with(" GROUP ")
+                || rest.starts_with(" HAVING ")
+                || rest.starts_with(" ORDER ")
+                || rest.starts_with(" LIMIT ")
+                || rest.starts_with(" UNION ")
+            {
+                end = i;
+                break;
+            }
+        }
+        i += 1;
+    }
+    let list = trimmed[list_start..end].trim();
+    if list.is_empty() || list == "*" {
+        return None;
+    }
+    let mut names = Vec::new();
+    let mut start = 0usize;
+    let bytes = list.as_bytes();
+    let mut depth = 0i32;
+    let mut i = 0usize;
+    while i < list.len() {
+        if matches!(bytes[i], b'\'' | b'"' | b'`') {
+            i = end_sql_quoted(list, i);
+            continue;
+        }
+        match bytes[i] {
+            b'(' => depth += 1,
+            b')' => depth -= 1,
+            b',' if depth == 0 => {
+                names.push(select_item_source_name(list[start..i].trim()));
+                start = i + 1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    names.push(select_item_source_name(list[start..].trim()));
+    if names.iter().any(|name| name.is_empty() || name == "*") {
+        return None;
+    }
+    Some(names)
+}
+
+fn select_item_source_name(item: &str) -> String {
+    let upper = item.to_ascii_uppercase();
+    let bytes = item.as_bytes();
+    let mut depth = 0i32;
+    let mut i = 0usize;
+    let mut alias_at = None;
+    while i < item.len() {
+        if matches!(bytes[i], b'\'' | b'"' | b'`') {
+            i = end_sql_quoted(item, i);
+            continue;
+        }
+        match bytes[i] {
+            b'(' => depth += 1,
+            b')' => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 && upper[i..].starts_with(" AS ") {
+            alias_at = Some(i + 4);
+        }
+        i += 1;
+    }
+    if let Some(at) = alias_at {
+        return item[at..].trim().trim_matches('`').to_string();
+    }
+    item.to_string()
 }
 
 pub use fulltext::take_create_index_fulltext;
@@ -1720,6 +2580,18 @@ mod tests {
             other => panic!("expected SET @foo, got {other:?}"),
         }
 
+        let stmts = parse("SET @foo = 1, @bar = 2").unwrap();
+        assert_eq!(stmts.len(), 1);
+        match &stmts[0] {
+            Statement::SetVariable {
+                variables, value, ..
+            } => {
+                assert_eq!(variables.len(), 2);
+                assert_eq!(value.len(), 2);
+            }
+            other => panic!("expected multi SET, got {other:?}"),
+        }
+
         let stmts = parse("SET @foo := 2").unwrap();
         match &stmts[0] {
             Statement::SetVariable { variables, .. } => {
@@ -1980,9 +2852,12 @@ mod tests {
         }
         match &select.projection[1] {
             SelectItem::UnnamedExpr(Expr::Cast { data_type, .. }) => {
-                assert!(matches!(data_type, DataType::BigInt(_)));
+                assert!(matches!(
+                    data_type,
+                    DataType::UnsignedBigInt(_) | DataType::Custom(_, _)
+                ));
             }
-            other => panic!("expected CAST AS BIGINT, got {other:?}"),
+            other => panic!("expected CAST AS BIGINT UNSIGNED, got {other:?}"),
         }
         match &select.projection[2] {
             SelectItem::UnnamedExpr(Expr::Cast {

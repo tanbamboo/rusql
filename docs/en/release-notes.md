@@ -8,7 +8,22 @@ What landed on `main` and how to verify it. For day-to-day usage see [user-guide
 
 ## Unreleased
 
-**What**: The same 30-file MariaDB 10.11 `mariadb-test` slice was run against rusql `0.1.0-rc5`. 0 cases passed. Result sets now come back. `main.1st` finished and its transcript differs (`SHOW DATABASES` has no `mtr` database, and `SHOW TABLES IN mysql` does not list MariaDB's `mysql` tables). `main.comments` hangs on a lone `;`. The other cases stop on the first rejected statement, including `mtr` helpers, `ENGINE=MyISAM`, and `UPDATE IGNORE`. This does not replace `mysql-diff`. Report: [mariadb-test-rusql-2026-12-17-rc5.md](reports/mariadb-test-rusql-2026-12-17-rc5.md).
+**What**: SQL and protocol fixes found while rerunning MariaDB `mariadb-test` files. This is not a claim that those MariaDB result files pass. The rc5 measurement remains [mariadb-test-rusql-2026-12-17-rc5.md](reports/mariadb-test-rusql-2026-12-17-rc5.md).
+
+- A client query that is only `;` returns errno 1065 and `Query was empty`.
+- `SELECT 1, 2` returns two columns. `SHOW TABLES IN mysql` uses the `mysql` schema.
+- `REPLACE` replaces a unique-key conflict. `INSERT () VALUES ()` inserts defaults.
+- `SET timestamp=...` makes `NOW()` return that time. `HEX('a')` returns `61`.
+- `SELECT ''` is a blank non-NULL string. `SELECT 1 << 2` returns `4`. `SELECT 1 FROM dual` returns one row.
+- `WHERE NOT (a AND 1)` drops a NULL row. `SET @a=0, @b=0` assigns both variables. An unset column or index comment is a blank string.
+- The MariaDB `mariadb-test` first stops, judged against MySQL 8.0, are in [mariadb-test-fixes-2026-12-21.md](reports/mariadb-test-fixes-2026-12-21.md). `bool` and `bulk_replace` match.
+
+```sql
+SELECT 1, 2;
+SHOW TABLES IN mysql;
+SET timestamp=unix_timestamp('2001-02-03 10:20:30');
+SELECT NOW();
+```
 
 ## Latest: test prerelease 0.1.0-rc5 (2026-12-17)
 

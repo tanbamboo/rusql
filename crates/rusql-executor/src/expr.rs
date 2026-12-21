@@ -30,11 +30,12 @@ pub(crate) fn eval_expr(
 ) -> Result<String, ExecError> {
     match expr {
         Expr::Value(v) => value_to_string(v),
+        Expr::TypedString { value, .. } => Ok(value.clone()),
         Expr::Identifier(id) => {
             if let Some(v) = eval_session_var(expr, session.map(|s| &s.session_vars))? {
                 return Ok(v);
             }
-            if let Some(v) = eval_user_var(expr, session.map(|s| &s.user_vars)) {
+            if let Some(v) = eval_user_var(expr, session) {
                 return Ok(v);
             }
             cell_value(row, columns, &id.value)
@@ -58,15 +59,28 @@ pub(crate) fn eval_expr(
             if is_nullish(&v) {
                 return Ok(String::new());
             }
-            Ok(if is_truthy(&v) { "0" } else { "1" }.into())
+            Ok(if is_truthy(sql_text(&v)) { "0" } else { "1" }.into())
         }
+        Expr::UnaryOp {
+            op: sqlparser::ast::UnaryOperator::Plus,
+            expr: inner,
+        } => eval_expr(row, columns, inner, session),
         Expr::UnaryOp {
             op: sqlparser::ast::UnaryOperator::Minus,
             expr: inner,
         } => {
             let v = eval_expr(row, columns, inner, session)?;
-            if let Ok(n) = v.parse::<i64>() {
-                return Ok((-n).to_string());
+            let text = canonical_number(&v);
+            if let Some(digits) = text.strip_prefix('-') {
+                if digits.chars().all(|c| c.is_ascii_digit()) {
+                    return Ok(digits.to_string());
+                }
+            } else if text.chars().all(|c| c.is_ascii_digit()) {
+                return Ok(if text == "0" {
+                    "0".into()
+                } else {
+                    format!("-{text}")
+                });
             }
             let n: f64 = v
                 .parse()
@@ -168,6 +182,32 @@ pub(crate) fn eval_expr(
                 "1".into()
             })
         }
+        Expr::IsTrue(inner) => eval_is_bool(row, columns, inner, session, true, false),
+        Expr::IsFalse(inner) => eval_is_bool(row, columns, inner, session, false, false),
+        Expr::IsUnknown(inner) => eval_is_bool(row, columns, inner, session, false, true),
+        Expr::IsNotTrue(inner) => {
+            let v = eval_is_bool(row, columns, inner, session, true, false)?;
+            Ok(if v == "1" { "0" } else { "1" }.into())
+        }
+        Expr::IsNotFalse(inner) => {
+            let v = eval_is_bool(row, columns, inner, session, false, false)?;
+            Ok(if v == "1" { "0" } else { "1" }.into())
+        }
+        Expr::IsNotUnknown(inner) => {
+            let v = eval_is_bool(row, columns, inner, session, false, true)?;
+            Ok(if v == "1" { "0" } else { "1" }.into())
+        }
+        Expr::UnaryOp {
+            op: sqlparser::ast::UnaryOperator::PGBitwiseNot,
+            expr: inner,
+        } => {
+            let v = eval_expr(row, columns, inner, session)?;
+            if is_nullish(&v) {
+                return Ok(String::new());
+            }
+            let n = bitwise_u64(&v)?;
+            Ok((!n).to_string())
+        }
         Expr::Like {
             negated,
             any,
@@ -187,6 +227,12 @@ pub(crate) fn eval_expr(
             list,
             negated,
         } => eval_in_list(row, columns, expr, list, *negated, session),
+        Expr::Between {
+            expr,
+            negated,
+            low,
+            high,
+        } => eval_between(row, columns, expr, low, high, *negated, session),
         other => Err(ExecError::Message(format!(
             "unsupported expression: {other:?}"
         ))),
@@ -209,21 +255,50 @@ pub(crate) fn expr_output_name(expr: &Expr, alias: Option<&str>) -> Result<Strin
             .last()
             .map(|id| id.value.clone())
             .ok_or_else(|| ExecError::Message("empty compound identifier".into())),
-        Expr::Function(func) => Ok(format!("{}{}", func.name, func.args)),
+        Expr::Function(func) => {
+            let name = func
+                .name
+                .0
+                .last()
+                .map(|id| id.value.to_ascii_uppercase())
+                .unwrap_or_default();
+            if name == "BIT_NOT" {
+                if let Ok(arg) = function_arg_expr_text(func) {
+                    return Ok(format!("~{arg}"));
+                }
+            }
+            if name == "BIT_SHIFT" {
+                if let Ok(args) = function_arg_texts(func) {
+                    if args.len() == 3 {
+                        return Ok(format!(
+                            "{}{}{}",
+                            args[0],
+                            args[1].trim_matches('\''),
+                            args[2]
+                        ));
+                    }
+                }
+            }
+            Ok(format!("{}{}", func.name, func.args))
+        }
         Expr::Substring { .. } => Ok(expr.to_string()),
         Expr::Trim { .. } => Ok(expr.to_string()),
-        Expr::BinaryOp { left, op, right } => {
-            if matches!(op, BinaryOperator::Arrow | BinaryOperator::LongArrow) {
-                return Ok(format!("{left}{op}{right}"));
-            }
-            Ok("expr".into())
-        }
+        Expr::BinaryOp { .. } => Ok(expr.to_string()),
         Expr::Case { .. } => Ok("CASE".into()),
         Expr::Cast { .. } => Ok(expr.to_string()),
         Expr::Convert { .. } => Ok(expr.to_string()),
         Expr::Value(v) => value_to_string(v),
         Expr::IsNull(inner) => Ok(format!("{inner} IS NULL")),
         Expr::IsNotNull(inner) => Ok(format!("{inner} IS NOT NULL")),
+        Expr::IsTrue(_)
+        | Expr::IsFalse(_)
+        | Expr::IsUnknown(_)
+        | Expr::IsNotTrue(_)
+        | Expr::IsNotFalse(_)
+        | Expr::IsNotUnknown(_) => Ok(expr.to_string()),
+        Expr::Like { .. } | Expr::UnaryOp { .. } | Expr::Nested(_) | Expr::TypedString { .. } => {
+            Ok(expr.to_string())
+        }
         other => Err(ExecError::Message(format!(
             "unsupported SELECT expression: {other:?}"
         ))),
@@ -258,13 +333,43 @@ fn eval_binary(
     ) {
         let l = eval_expr(row, columns, left, session)?;
         let r = eval_expr(row, columns, right, session)?;
+        let left_null = is_nullish(&l);
+        let right_null = is_nullish(&r);
+        let left_true = !left_null && is_truthy(sql_text(&l));
+        let right_true = !right_null && is_truthy(sql_text(&r));
         let result = match op {
-            BinaryOperator::And => is_truthy(&l) && is_truthy(&r),
-            BinaryOperator::Or => is_truthy(&l) || is_truthy(&r),
-            BinaryOperator::Xor => is_truthy(&l) != is_truthy(&r),
+            BinaryOperator::And => {
+                if (!left_null && !left_true) || (!right_null && !right_true) {
+                    Some(false)
+                } else if left_null || right_null {
+                    None
+                } else {
+                    Some(left_true && right_true)
+                }
+            }
+            BinaryOperator::Or => {
+                if left_true || right_true {
+                    Some(true)
+                } else if left_null || right_null {
+                    None
+                } else {
+                    Some(false)
+                }
+            }
+            BinaryOperator::Xor => {
+                if left_null || right_null {
+                    None
+                } else {
+                    Some(left_true != right_true)
+                }
+            }
             _ => unreachable!(),
         };
-        return Ok(if result { "1".into() } else { "0".into() });
+        return Ok(match result {
+            Some(true) => "1".into(),
+            Some(false) => "0".into(),
+            None => String::new(),
+        });
     }
     let l = eval_expr(row, columns, left, session)?;
     let r = eval_expr(row, columns, right, session)?;
@@ -296,9 +401,15 @@ fn eval_binary(
         return Ok(String::new());
     }
     match op {
-        BinaryOperator::Plus => num_op(&l, &r, |a, b| a + b, ScaleMode::Max),
-        BinaryOperator::Minus => num_op(&l, &r, |a, b| a - b, ScaleMode::Max),
-        BinaryOperator::Multiply => num_op(&l, &r, |a, b| a * b, ScaleMode::Sum),
+        BinaryOperator::BitwiseOr | BinaryOperator::BitwiseAnd | BinaryOperator::BitwiseXor => {
+            bitwise_op(&l, &r, op)
+        }
+        BinaryOperator::PGBitwiseShiftLeft | BinaryOperator::PGBitwiseShiftRight => {
+            bitwise_shift(&l, &r, op)
+        }
+        BinaryOperator::Plus => num_op(&l, &r, IntOp::Add, ScaleMode::Max),
+        BinaryOperator::Minus => num_op(&l, &r, IntOp::Sub, ScaleMode::Max),
+        BinaryOperator::Multiply => num_op(&l, &r, IntOp::Mul, ScaleMode::Sum),
         BinaryOperator::Divide => {
             let a: f64 = l
                 .parse()
@@ -318,6 +429,8 @@ fn eval_binary(
 }
 
 pub(crate) fn compare_for_expr(left: &str, right: &str) -> i32 {
+    let left = sql_text(left);
+    let right = sql_text(right);
     if let (Ok(a), Ok(b)) = (left.parse::<f64>(), right.parse::<f64>()) {
         return match a.partial_cmp(&b) {
             Some(std::cmp::Ordering::Less) => -1,
@@ -394,10 +507,38 @@ enum ScaleMode {
     Sum,
 }
 
-fn num_op<F>(l: &str, r: &str, f: F, scale_mode: ScaleMode) -> Result<String, ExecError>
-where
-    F: Fn(f64, f64) -> f64,
-{
+#[derive(Clone, Copy)]
+enum IntOp {
+    Add,
+    Sub,
+    Mul,
+}
+
+fn bitwise_op(l: &str, r: &str, op: &BinaryOperator) -> Result<String, ExecError> {
+    let a = l.parse::<i128>().unwrap_or(0) as u64;
+    let b = r.parse::<i128>().unwrap_or(0) as u64;
+    let value = match op {
+        BinaryOperator::BitwiseOr => a | b,
+        BinaryOperator::BitwiseAnd => a & b,
+        BinaryOperator::BitwiseXor => a ^ b,
+        _ => unreachable!(),
+    };
+    Ok(value.to_string())
+}
+
+fn num_op(l: &str, r: &str, op: IntOp, scale_mode: ScaleMode) -> Result<String, ExecError> {
+    if !l.contains('.') && !r.contains('.') {
+        if let (Ok(a), Ok(b)) = (l.trim().parse::<i128>(), r.trim().parse::<i128>()) {
+            let value = match op {
+                IntOp::Add => a.checked_add(b),
+                IntOp::Sub => a.checked_sub(b),
+                IntOp::Mul => a.checked_mul(b),
+            };
+            if let Some(value) = value {
+                return Ok(value.to_string());
+            }
+        }
+    }
     let a: f64 = l
         .parse()
         .map_err(|_| ExecError::Message("arithmetic on non-numeric".into()))?;
@@ -408,7 +549,12 @@ where
         ScaleMode::Max => decimal_scale(l).max(decimal_scale(r)),
         ScaleMode::Sum => decimal_scale(l).saturating_add(decimal_scale(r)),
     };
-    Ok(format_scaled(f(a, b), scale))
+    let value = match op {
+        IntOp::Add => a + b,
+        IntOp::Sub => a - b,
+        IntOp::Mul => a * b,
+    };
+    Ok(format_scaled(value, scale))
 }
 
 fn decimal_scale(text: &str) -> u32 {
@@ -446,8 +592,22 @@ fn eval_function(
             return eval_user_function(row, columns, udf, session);
         }
     }
+    if raw_name.eq_ignore_ascii_case(rusql_sql::USER_VAR_ASSIGN_FN) {
+        return eval_user_var_assign(row, columns, func, session);
+    }
     let name = raw_name.to_ascii_uppercase();
     match name.as_str() {
+        "BIT_SHIFT" => eval_bit_shift(row, columns, func, session),
+        "BIT_NOT" => {
+            let arg = single_arg(row, columns, func, session)?;
+            if is_nullish(&arg) {
+                return Ok(String::new());
+            }
+            Ok((!bitwise_u64(&arg)?).to_string())
+        }
+        "CONV" => eval_conv(row, columns, func, session),
+        "ELT" => eval_elt(row, columns, func, session),
+        "FIELD" => eval_field(row, columns, func, session),
         "CONCAT" => eval_concat(row, columns, func, session),
         "SUBSTRING" | "SUBSTR" => eval_substr_function(row, columns, func, session),
         "SUBSTRING_INDEX" => eval_substring_index(row, columns, func, session),
@@ -471,12 +631,26 @@ fn eval_function(
         }
         "COALESCE" | "IFNULL" => eval_coalesce(row, columns, func, session),
         "NULLIF" => eval_nullif(row, columns, func, session),
-        "NOW" | "CURRENT_TIMESTAMP" | "LOCALTIME" | "LOCALTIMESTAMP" => Ok(now_string()),
+        "NOW" | "CURRENT_TIMESTAMP" | "LOCALTIME" | "LOCALTIMESTAMP" => Ok(now_string(session)),
+        "HEX" => eval_hex(row, columns, func, session),
+        "STRCMP" => eval_strcmp(row, columns, func, session),
+        "UNIX_TIMESTAMP" => eval_unix_timestamp(row, columns, func, session),
         "CURDATE" => Ok(curdate_string()),
         "LENGTH" => {
             let arg = single_arg(row, columns, func, session)?;
-            Ok(arg.len().to_string())
+            if is_nullish(&arg) {
+                return Ok(String::new());
+            }
+            Ok(sql_text(&arg).len().to_string())
         }
+        "CHAR_LENGTH" | "CHARACTER_LENGTH" => {
+            let arg = single_arg(row, columns, func, session)?;
+            if is_nullish(&arg) {
+                return Ok(String::new());
+            }
+            Ok(sql_text(&arg).chars().count().to_string())
+        }
+        "CHAR" => eval_char(row, columns, func, session),
         "LOWER" => {
             let arg = single_arg(row, columns, func, session)?;
             Ok(arg.to_ascii_lowercase())
@@ -1241,6 +1415,18 @@ fn eval_round(
     if is_nullish(&args[0]) {
         return Ok(String::new());
     }
+    let digits_requested = if args.len() == 2 {
+        if is_nullish(&args[1]) {
+            return Ok(String::new());
+        }
+        parse_int_arg(&args[1])?
+    } else {
+        0
+    };
+    let raw = canonical_number(&args[0]);
+    if digits_requested == 0 && raw.chars().all(|c| c.is_ascii_digit() || c == '-') {
+        return Ok(raw);
+    }
     let x: f64 = args[0]
         .parse()
         .map_err(|_| ExecError::Message("ROUND non-numeric".into()))?;
@@ -1570,7 +1756,7 @@ fn eval_get_lock(
             rusql_i18n::messages::sql_incorrect_parameter_count(&func.name.to_string()),
         ));
     }
-    if is_nullish(&args[0]) {
+    if is_invalid_lock_name(&args[0]) {
         return Err(user_lock_invalid_name("NULL"));
     }
     if is_nullish(&args[1]) {
@@ -1612,7 +1798,7 @@ fn eval_is_free_lock(
             rusql_i18n::messages::sql_incorrect_parameter_count(&func.name.to_string()),
         ));
     }
-    if is_nullish(&args[0]) {
+    if is_invalid_lock_name(&args[0]) {
         return Err(user_lock_invalid_name("NULL"));
     }
     let Some(session) = session else {
@@ -1637,7 +1823,7 @@ fn eval_is_used_lock(
             rusql_i18n::messages::sql_incorrect_parameter_count(&func.name.to_string()),
         ));
     }
-    if is_nullish(&args[0]) {
+    if is_invalid_lock_name(&args[0]) {
         return Err(user_lock_invalid_name("NULL"));
     }
     let Some(session) = session else {
@@ -1667,7 +1853,7 @@ fn eval_release_lock(
             rusql_i18n::messages::sql_incorrect_parameter_count(&func.name.to_string()),
         ));
     }
-    if is_nullish(&args[0]) {
+    if is_invalid_lock_name(&args[0]) {
         return Err(user_lock_invalid_name("NULL"));
     }
     let Some(session) = session else {
@@ -2273,6 +2459,49 @@ fn like_percent(cell: &str, pattern: &str) -> bool {
     cell == pattern
 }
 
+fn eval_user_var_assign(
+    row: &Row,
+    columns: &[String],
+    func: &Function,
+    session: Option<&Session>,
+) -> Result<String, ExecError> {
+    let assign = Expr::Function(func.clone());
+    let Some((name, rhs)) = user_var_assign_parts(&assign) else {
+        return Err(ExecError::Message(
+            "user variable assignment is missing a name".into(),
+        ));
+    };
+    let value = eval_expr(row, columns, rhs, session)?;
+    if let Some(session) = session {
+        session
+            .user_vars
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(name, value.clone());
+    }
+    Ok(value)
+}
+
+fn eval_between(
+    row: &Row,
+    columns: &[String],
+    expr: &Expr,
+    low: &Expr,
+    high: &Expr,
+    negated: bool,
+    session: Option<&Session>,
+) -> Result<String, ExecError> {
+    let value = eval_expr(row, columns, expr, session)?;
+    let low = eval_expr(row, columns, low, session)?;
+    let high = eval_expr(row, columns, high, session)?;
+    if is_nullish(&value) || is_nullish(&low) || is_nullish(&high) {
+        return Ok(String::new());
+    }
+    let matched = compare_for_expr(&value, &low) >= 0 && compare_for_expr(&value, &high) <= 0;
+    let matched = if negated { !matched } else { matched };
+    Ok(if matched { "1".into() } else { "0".into() })
+}
+
 fn eval_in_list(
     row: &Row,
     columns: &[String],
@@ -2323,7 +2552,15 @@ fn eval_concat(
     session: Option<&Session>,
 ) -> Result<String, ExecError> {
     let args = function_args(row, columns, func, session)?;
-    Ok(args.join(""))
+    if args.iter().any(|arg| is_nullish(arg)) {
+        return Ok(String::new());
+    }
+    let joined: String = args.iter().map(|arg| sql_text(arg)).collect();
+    if joined.is_empty() {
+        Ok(rusql_core::DISPLAY_EMPTY.to_string())
+    } else {
+        Ok(joined)
+    }
 }
 
 fn eval_coalesce(
@@ -2413,20 +2650,22 @@ fn eval_cast(
         | DataType::UnsignedBigInt(_)
         | DataType::UnsignedSmallInt(_)
         | DataType::UnsignedTinyInt(_)
-        | DataType::UnsignedMediumInt(_) => {
-            let n: i64 = v
-                .parse()
-                .map_err(|_| ExecError::Message("CAST to INT failed".into()))?;
-            Ok(n.to_string())
-        }
+        | DataType::UnsignedMediumInt(_) => cast_integer_text(&v, data_type),
         DataType::Custom(name, _)
             if charset_object_name(name).eq_ignore_ascii_case("unsigned")
+                || charset_object_name(name).eq_ignore_ascii_case("rusqlunsigned")
                 || charset_object_name(name).eq_ignore_ascii_case("signed") =>
         {
-            let n: i64 = v
-                .parse()
-                .map_err(|_| ExecError::Message("CAST to INT failed".into()))?;
-            Ok(n.to_string())
+            let unsigned = charset_object_name(name).eq_ignore_ascii_case("unsigned")
+                || charset_object_name(name).eq_ignore_ascii_case("rusqlunsigned");
+            cast_integer_text(
+                &v,
+                if unsigned {
+                    &DataType::UnsignedBigInt(None)
+                } else {
+                    &DataType::BigInt(None)
+                },
+            )
         }
         DataType::Varchar(_) | DataType::Text | DataType::Char(_) | DataType::String(_) => Ok(v),
         DataType::Decimal(_) | DataType::Numeric(_) => {
@@ -2439,6 +2678,46 @@ fn eval_cast(
             "unsupported CAST target type: {other:?}"
         ))),
     }
+}
+
+fn cast_integer_text(value: &str, data_type: &DataType) -> Result<String, ExecError> {
+    let unsigned = matches!(
+        data_type,
+        DataType::UnsignedInt(_)
+            | DataType::UnsignedInteger(_)
+            | DataType::UnsignedBigInt(_)
+            | DataType::UnsignedSmallInt(_)
+            | DataType::UnsignedTinyInt(_)
+            | DataType::UnsignedMediumInt(_)
+    );
+    let trimmed = value.trim();
+    if unsigned {
+        if let Ok(n) = trimmed.parse::<u64>() {
+            return Ok(n.to_string());
+        }
+        if let Ok(n) = trimmed.parse::<i64>() {
+            return Ok((n as u64).to_string());
+        }
+        if let Ok(n) = trimmed.parse::<f64>() {
+            if n < 0.0 {
+                return Ok((n as i64 as u64).to_string());
+            }
+            if n <= u64::MAX as f64 {
+                return Ok((n as u64).to_string());
+            }
+        }
+        return Err(ExecError::Message("CAST to INT failed".into()));
+    }
+    if let Ok(n) = trimmed.parse::<i64>() {
+        return Ok(n.to_string());
+    }
+    if let Ok(n) = trimmed.parse::<u64>() {
+        return Ok((n as i64).to_string());
+    }
+    if let Ok(n) = trimmed.parse::<f64>() {
+        return Ok((n as i64).to_string());
+    }
+    Err(ExecError::Message("CAST to INT failed".into()))
 }
 
 fn function_args(
@@ -2532,8 +2811,15 @@ fn cell_value(row: &Row, columns: &[String], name: &str) -> Result<String, ExecE
 fn value_to_string(v: &Value) -> Result<String, ExecError> {
     match v {
         Value::Null => Ok(String::new()),
-        Value::Number(n, _) => Ok(n.clone()),
-        Value::SingleQuotedString(s) | Value::DoubleQuotedString(s) => Ok(s.clone()),
+        Value::Number(n, _) => Ok(canonical_number(n)),
+        Value::SingleQuotedString(s) | Value::DoubleQuotedString(s) => {
+            if s.is_empty() {
+                Ok(rusql_core::DISPLAY_EMPTY.to_string())
+            } else {
+                Ok(s.clone())
+            }
+        }
+        Value::HexStringLiteral(s) => Ok(s.clone()),
         other => Err(ExecError::Message(format!("unsupported value: {other:?}"))),
     }
 }
@@ -2542,7 +2828,207 @@ fn is_nullish(v: &str) -> bool {
     v.is_empty()
 }
 
-pub(crate) fn now_string() -> String {
+fn is_invalid_lock_name(v: &str) -> bool {
+    is_nullish(v) || v == rusql_core::DISPLAY_EMPTY
+}
+
+fn canonical_number(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let (sign, digits) = if let Some(rest) = trimmed.strip_prefix('+') {
+        ("", rest)
+    } else if let Some(rest) = trimmed.strip_prefix('-') {
+        ("-", rest)
+    } else {
+        ("", trimmed)
+    };
+    if digits.contains('.') || digits.contains('e') || digits.contains('E') {
+        return trimmed.trim_start_matches('+').to_string();
+    }
+    let stripped = digits.trim_start_matches('0');
+    let body = if stripped.is_empty() { "0" } else { stripped };
+    if body == "0" {
+        "0".into()
+    } else {
+        format!("{sign}{body}")
+    }
+}
+
+fn function_arg_texts(func: &Function) -> Result<Vec<String>, ExecError> {
+    match &func.args {
+        FunctionArguments::List(list) => Ok(list
+            .args
+            .iter()
+            .filter_map(|arg| match arg {
+                FunctionArg::Unnamed(FunctionArgExpr::Expr(expr)) => Some(expr.to_string()),
+                _ => None,
+            })
+            .collect()),
+        _ => Err(ExecError::Message("unsupported function arguments".into())),
+    }
+}
+
+fn function_arg_expr_text(func: &Function) -> Result<String, ExecError> {
+    function_arg_texts(func)?
+        .into_iter()
+        .next()
+        .ok_or_else(|| ExecError::Message("missing function argument".into()))
+}
+
+fn eval_elt(
+    row: &Row,
+    columns: &[String],
+    func: &Function,
+    session: Option<&Session>,
+) -> Result<String, ExecError> {
+    let args = function_args(row, columns, func, session)?;
+    if args.is_empty() || is_nullish(&args[0]) {
+        return Ok(String::new());
+    }
+    let idx = args[0].parse::<i64>().unwrap_or(0);
+    if idx < 1 || idx as usize >= args.len() {
+        return Ok(String::new());
+    }
+    Ok(args[idx as usize].clone())
+}
+
+fn eval_field(
+    row: &Row,
+    columns: &[String],
+    func: &Function,
+    session: Option<&Session>,
+) -> Result<String, ExecError> {
+    let args = function_args(row, columns, func, session)?;
+    if args.len() < 2 || is_nullish(&args[0]) {
+        return Ok("0".into());
+    }
+    for (i, candidate) in args.iter().enumerate().skip(1) {
+        if !is_nullish(candidate) && compare_for_expr(&args[0], candidate) == 0 {
+            return Ok(i.to_string());
+        }
+    }
+    Ok("0".into())
+}
+
+fn eval_conv(
+    row: &Row,
+    columns: &[String],
+    func: &Function,
+    session: Option<&Session>,
+) -> Result<String, ExecError> {
+    let args = function_args(row, columns, func, session)?;
+    if args.len() != 3 {
+        return Err(ExecError::Message("CONV requires three arguments".into()));
+    }
+    if args.iter().any(|arg| is_nullish(arg)) {
+        return Ok(String::new());
+    }
+    let from = args[1].parse::<u32>().unwrap_or(0);
+    let to = args[2].parse::<i32>().unwrap_or(0);
+    if !(2..=36).contains(&from) || to == 0 || to.unsigned_abs() < 2 || to.unsigned_abs() > 36 {
+        return Ok(String::new());
+    }
+    let negative = args[0].starts_with('-');
+    let digits = args[0].trim_start_matches(['+', '-']);
+    let Ok(value) = u64::from_str_radix(digits, from) else {
+        return Ok("0".into());
+    };
+    let radix = to.unsigned_abs();
+    let mut n = value;
+    let mut out = String::new();
+    if n == 0 {
+        out.push('0');
+    }
+    while n > 0 {
+        let digit = (n % u64::from(radix)) as u32;
+        out.push(char::from_digit(digit, radix).unwrap_or('0'));
+        n /= u64::from(radix);
+    }
+    let mut text: String = out.chars().rev().collect();
+    if to < 0 && negative {
+        text.insert(0, '-');
+    }
+    Ok(text.to_ascii_uppercase())
+}
+
+fn sql_text(value: &str) -> &str {
+    if value == rusql_core::DISPLAY_EMPTY {
+        ""
+    } else {
+        value
+    }
+}
+
+fn eval_is_bool(
+    row: &Row,
+    columns: &[String],
+    inner: &Expr,
+    session: Option<&Session>,
+    want_true: bool,
+    unknown: bool,
+) -> Result<String, ExecError> {
+    let v = eval_expr(row, columns, inner, session)?;
+    if unknown {
+        return Ok(if is_nullish(&v) { "1" } else { "0" }.into());
+    }
+    if is_nullish(&v) {
+        return Ok("0".into());
+    }
+    let truth = is_truthy(sql_text(&v));
+    Ok(if truth == want_true { "1" } else { "0" }.into())
+}
+
+fn bitwise_u64(value: &str) -> Result<u64, ExecError> {
+    let text = sql_text(value).trim();
+    if let Ok(n) = text.parse::<u64>() {
+        return Ok(n);
+    }
+    if let Ok(n) = text.parse::<i64>() {
+        return Ok(n as u64);
+    }
+    Err(ExecError::Message(format!(
+        "bitwise operand is not an integer: {value}"
+    )))
+}
+
+fn eval_bit_shift(
+    row: &Row,
+    columns: &[String],
+    func: &Function,
+    session: Option<&Session>,
+) -> Result<String, ExecError> {
+    let args = function_args(row, columns, func, session)?;
+    if args.len() != 3 {
+        return Err(ExecError::Message(
+            "BIT_SHIFT requires a value, a direction, and a count".into(),
+        ));
+    }
+    let op = if args[1].contains(">>") {
+        BinaryOperator::PGBitwiseShiftRight
+    } else {
+        BinaryOperator::PGBitwiseShiftLeft
+    };
+    bitwise_shift(&args[0], &args[2], &op)
+}
+
+fn bitwise_shift(left: &str, right: &str, op: &BinaryOperator) -> Result<String, ExecError> {
+    let a = bitwise_u64(left)?;
+    let b = bitwise_u64(right)?;
+    let shifted = if b >= 64 {
+        0
+    } else if matches!(op, BinaryOperator::PGBitwiseShiftLeft) {
+        a.wrapping_shl(b as u32)
+    } else {
+        a.wrapping_shr(b as u32)
+    };
+    Ok(shifted.to_string())
+}
+
+pub(crate) fn now_string(session: Option<&Session>) -> String {
+    if let Some(raw) = session.and_then(|sess| sess.session_vars.get("timestamp")) {
+        if let Ok(secs) = raw.parse::<u64>() {
+            return format_timestamp(secs);
+        }
+    }
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -2550,8 +3036,104 @@ pub(crate) fn now_string() -> String {
     format_timestamp(secs)
 }
 
+fn eval_unix_timestamp(
+    row: &Row,
+    columns: &[String],
+    func: &Function,
+    session: Option<&Session>,
+) -> Result<String, ExecError> {
+    let args = function_args(row, columns, func, session)?;
+    if args.is_empty() {
+        let stamp = now_string(session);
+        return unix_seconds(&stamp)
+            .map(|secs| secs.to_string())
+            .ok_or_else(|| ExecError::Message("UNIX_TIMESTAMP invalid datetime".into()));
+    }
+    if args.len() != 1 {
+        return Err(ExecError::Message(
+            "UNIX_TIMESTAMP requires zero or one argument".into(),
+        ));
+    }
+    if is_nullish(&args[0]) {
+        return Ok(String::new());
+    }
+    unix_seconds(&args[0])
+        .map(|secs| secs.to_string())
+        .ok_or_else(|| ExecError::Message("UNIX_TIMESTAMP invalid datetime".into()))
+}
+
+fn unix_seconds(stamp: &str) -> Option<u64> {
+    let stamp = stamp.trim();
+    if stamp.len() == 10 {
+        parse_stamp_secs(&format!("{stamp} 00:00:00"))
+    } else {
+        parse_stamp_secs(stamp)
+    }
+}
+
+fn eval_char(
+    row: &Row,
+    columns: &[String],
+    func: &Function,
+    session: Option<&Session>,
+) -> Result<String, ExecError> {
+    let args = function_args(row, columns, func, session)?;
+    let mut out = String::new();
+    for arg in args {
+        if is_nullish(&arg) {
+            return Ok(String::new());
+        }
+        let code: u32 = arg.parse().unwrap_or(0);
+        if let Some(ch) = char::from_u32(code) {
+            out.push(ch);
+        }
+    }
+    Ok(out)
+}
+
+fn eval_strcmp(
+    row: &Row,
+    columns: &[String],
+    func: &Function,
+    session: Option<&Session>,
+) -> Result<String, ExecError> {
+    let args = function_args(row, columns, func, session)?;
+    if args.len() != 2 {
+        return Err(ExecError::Message("STRCMP requires 2 arguments".into()));
+    }
+    if is_nullish(&args[0]) || is_nullish(&args[1]) {
+        return Ok(String::new());
+    }
+    Ok(match args[0].cmp(&args[1]) {
+        std::cmp::Ordering::Less => "-1",
+        std::cmp::Ordering::Equal => "0",
+        std::cmp::Ordering::Greater => "1",
+    }
+    .into())
+}
+
+fn eval_hex(
+    row: &Row,
+    columns: &[String],
+    func: &Function,
+    session: Option<&Session>,
+) -> Result<String, ExecError> {
+    let value = single_arg(row, columns, func, session)?;
+    if is_nullish(&value) {
+        return Ok(String::new());
+    }
+    if let Ok(n) = value.parse::<i64>() {
+        return Ok(format!("{n:X}"));
+    }
+    Ok(value
+        .as_bytes()
+        .iter()
+        .map(|b| format!("{b:02X}"))
+        .collect())
+}
+
 fn curdate_string() -> String {
-    now_string()
+    now_string(None)
         .split_whitespace()
         .next()
         .unwrap_or("1970-01-01")

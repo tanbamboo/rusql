@@ -1,6 +1,6 @@
 //! Subquery execution (M42): IN/EXISTS, scalar, derived tables.
 
-use crate::where_filter::{filter_rows, Predicate, WhereFilter};
+use crate::where_filter::{tri_not, Predicate, Tri, WhereFilter};
 use crate::{execute_one, scan_table_factor, ExecError, QueryResult};
 use rusql_core::{Collation, PrivilegeStore, Session};
 use rusql_planner::Plan;
@@ -34,7 +34,7 @@ pub(crate) fn filter_rows_with_subqueries<E: StorageEngine>(
 ) -> Result<Vec<Row>, ExecError> {
     Ok(rows
         .into_iter()
-        .filter(|r| row_matches(engine, session, r, columns, filter))
+        .filter(|r| row_matches(engine, session, r, columns, filter) == Tri::True)
         .collect())
 }
 
@@ -44,7 +44,7 @@ fn row_matches<E: StorageEngine>(
     row: &Row,
     columns: &[String],
     filter: &WhereFilter,
-) -> bool {
+) -> Tri {
     match filter {
         WhereFilter::Pred(pred) => match pred {
             Predicate::InSubquery {
@@ -55,26 +55,60 @@ fn row_matches<E: StorageEngine>(
                 let matched =
                     match eval_in_subquery(engine, session, row, columns, column, subquery) {
                         Ok(v) => v,
-                        Err(_) => return false,
+                        Err(_) => return Tri::False,
                     };
-                matched ^ *negated
+                let tri = if matched { Tri::True } else { Tri::False };
+                if *negated {
+                    tri_not(tri)
+                } else {
+                    tri
+                }
             }
             Predicate::Exists { subquery, negated } => {
                 let matched = match eval_exists(engine, session, row, columns, subquery) {
                     Ok(v) => v,
-                    Err(_) => return false,
+                    Err(_) => return Tri::False,
                 };
-                matched ^ *negated
+                let tri = if matched { Tri::True } else { Tri::False };
+                if *negated {
+                    tri_not(tri)
+                } else {
+                    tri
+                }
             }
-            other => crate::where_filter::row_matches_predicate(row, columns, other),
+            other => crate::where_filter::predicate_tri(row, columns, other, Some(session)),
         },
-        WhereFilter::And(parts) => parts
-            .iter()
-            .all(|f| row_matches(engine, session, row, columns, f)),
-        WhereFilter::Or(parts) => parts
-            .iter()
-            .any(|f| row_matches(engine, session, row, columns, f)),
-        WhereFilter::Not(inner) => !row_matches(engine, session, row, columns, inner),
+        WhereFilter::And(parts) => {
+            let mut saw_unknown = false;
+            for part in parts {
+                match row_matches(engine, session, row, columns, part) {
+                    Tri::False => return Tri::False,
+                    Tri::Unknown => saw_unknown = true,
+                    Tri::True => {}
+                }
+            }
+            if saw_unknown {
+                Tri::Unknown
+            } else {
+                Tri::True
+            }
+        }
+        WhereFilter::Or(parts) => {
+            let mut saw_unknown = false;
+            for part in parts {
+                match row_matches(engine, session, row, columns, part) {
+                    Tri::True => return Tri::True,
+                    Tri::Unknown => saw_unknown = true,
+                    Tri::False => {}
+                }
+            }
+            if saw_unknown {
+                Tri::Unknown
+            } else {
+                Tri::False
+            }
+        }
+        WhereFilter::Not(inner) => tri_not(row_matches(engine, session, row, columns, inner)),
     }
 }
 
@@ -318,7 +352,13 @@ pub(crate) fn filter_inline_rows<E: StorageEngine>(
     if filter_has_subquery(filter) {
         filter_rows_with_subqueries(engine, session, rows, columns, filter)
     } else {
-        filter_rows(rows, columns, filter, column_collations)
+        crate::where_filter::filter_rows_with_session(
+            rows,
+            columns,
+            filter,
+            column_collations,
+            Some(session),
+        )
     }
 }
 
@@ -340,6 +380,13 @@ pub(crate) fn parse_where_with_subqueries(
 fn parse_where_filter_extended(selection: Option<&Expr>) -> Result<Option<WhereFilter>, ExecError> {
     let Some(expr) = selection else {
         return Ok(None);
+    };
+    let rewritten;
+    let expr = if crate::where_filter::high_not_precedence() {
+        rewritten = crate::where_filter::rewrite_high_not_precedence(expr);
+        &rewritten
+    } else {
+        expr
     };
     Ok(Some(parse_or_extended(expr)?))
 }

@@ -69,9 +69,29 @@ pub fn rewrite_alter_index_ddl(sql: &str) -> String {
         return format!("ALTER TABLE {table} DROP CONSTRAINT {index}");
     }
     if let Some((table, index)) = parse_alter_table_drop_index(sql) {
-        return format!("ALTER TABLE {table} DROP CONSTRAINT {index}");
+        let only_drop = !table.contains(',') && !table.to_ascii_uppercase().contains(" MODIFY ");
+        if only_drop {
+            return format!("ALTER TABLE {table} DROP CONSTRAINT {index}");
+        }
     }
-    sql.to_string()
+    rewrite_drop_key_in_place(sql)
+}
+
+fn rewrite_drop_key_in_place(sql: &str) -> String {
+    let upper = sql.to_ascii_uppercase();
+    if !upper.contains("DROP KEY ") && !upper.contains("DROP INDEX ") {
+        return sql.to_string();
+    }
+    let mut out = sql.to_string();
+    for (from, to) in [
+        ("DROP KEY ", "DROP CONSTRAINT "),
+        ("DROP INDEX ", "DROP CONSTRAINT "),
+        ("drop key ", "DROP CONSTRAINT "),
+        ("drop index ", "DROP CONSTRAINT "),
+    ] {
+        out = out.replace(from, to);
+    }
+    out
 }
 
 #[cfg(test)]

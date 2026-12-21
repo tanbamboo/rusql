@@ -29,10 +29,15 @@ const SHOW_COLLATION_COLUMNS: [&str; 7] = [
 const DESCRIBE_COLUMNS: [&str; 6] = ["Field", "Type", "Null", "Key", "Default", "Extra"];
 
 /// MySQL 8.0 `TABLES` subset. `TABLE_CATALOG` is always `def`.
-const INFO_TABLES_COLUMNS: [&str; 4] =
-    ["TABLE_CATALOG", "TABLE_SCHEMA", "TABLE_NAME", "TABLE_TYPE"];
+const INFO_TABLES_COLUMNS: [&str; 5] = [
+    "TABLE_CATALOG",
+    "TABLE_SCHEMA",
+    "TABLE_NAME",
+    "TABLE_TYPE",
+    "TABLE_COMMENT",
+];
 
-const INFO_COLUMNS_COLUMNS: [&str; 11] = [
+const INFO_COLUMNS_COLUMNS: [&str; 12] = [
     "TABLE_SCHEMA",
     "TABLE_NAME",
     "COLUMN_NAME",
@@ -44,6 +49,7 @@ const INFO_COLUMNS_COLUMNS: [&str; 11] = [
     "COLUMN_DEFAULT",
     "EXTRA",
     "COLUMN_KEY",
+    "COLUMN_COMMENT",
 ];
 
 /// MySQL 8.0 `SCHEMATA` subset. `CATALOG_NAME` is always `def`.
@@ -55,7 +61,7 @@ const INFO_SCHEMATA_COLUMNS: [&str; 4] = [
     "DEFAULT_COLLATION_NAME",
 ];
 
-const INFO_STATISTICS_COLUMNS: [&str; 7] = [
+const INFO_STATISTICS_COLUMNS: [&str; 9] = [
     "TABLE_SCHEMA",
     "TABLE_NAME",
     "INDEX_NAME",
@@ -63,6 +69,8 @@ const INFO_STATISTICS_COLUMNS: [&str; 7] = [
     "COLUMN_NAME",
     "NON_UNIQUE",
     "INDEX_TYPE",
+    "COMMENT",
+    "INDEX_COMMENT",
 ];
 
 const INFO_KEY_COLUMN_USAGE_COLUMNS: [&str; 7] = [
@@ -361,6 +369,38 @@ fn view_display_name(storage_key: &str) -> &str {
     storage_key.rsplit('.').next().unwrap_or(storage_key)
 }
 
+/// `INFORMATION_SCHEMA.PLUGINS`. InnoDB is active. Partitioning is not loaded.
+pub fn scan_information_schema_plugins() -> QueryResult {
+    QueryResult::Rows {
+        columns: vec![
+            "PLUGIN_NAME".into(),
+            "PLUGIN_VERSION".into(),
+            "PLUGIN_STATUS".into(),
+            "PLUGIN_TYPE".into(),
+            "PLUGIN_TYPE_VERSION".into(),
+            "PLUGIN_LIBRARY".into(),
+            "PLUGIN_LIBRARY_VERSION".into(),
+            "PLUGIN_AUTHOR".into(),
+            "PLUGIN_DESCRIPTION".into(),
+            "PLUGIN_LICENSE".into(),
+            "LOAD_OPTION".into(),
+        ],
+        rows: vec![vec![
+            "InnoDB".into(),
+            "1.0".into(),
+            "ACTIVE".into(),
+            "STORAGE ENGINE".into(),
+            "80033.0".into(),
+            String::new(),
+            String::new(),
+            "rusql".into(),
+            "Supports transactions, row-level locking, and foreign keys".into(),
+            "GPL".into(),
+            "ON".into(),
+        ]],
+    }
+}
+
 /// `SELECT * FROM information_schema.tables`
 pub fn scan_information_schema_tables<E: StorageEngine>(
     engine: &E,
@@ -393,7 +433,13 @@ pub fn scan_information_schema_tables<E: StorageEngine>(
             } else {
                 "BASE TABLE"
             };
-            vec!["def".into(), schema.into(), t, kind.into()]
+            let comment = session
+                .catalog
+                .get_table(&key)
+                .and_then(|meta| meta.comment.clone())
+                .filter(|comment| !comment.is_empty())
+                .unwrap_or_else(|| DISPLAY_EMPTY.to_string());
+            vec!["def".into(), schema.into(), t, kind.into(), comment]
         })
         .collect();
     QueryResult::Rows {
@@ -574,6 +620,10 @@ fn information_schema_column_row(
             unique_index_names,
         ))
         .into(),
+        col.comment
+            .clone()
+            .filter(|comment| !comment.is_empty())
+            .unwrap_or_else(|| DISPLAY_EMPTY.to_string()),
     ]
 }
 
@@ -810,6 +860,7 @@ pub fn show_index_for_table<E: StorageEngine>(
                     index_type: "BTREE",
                     visible: "YES",
                     expression: "",
+                    index_comment: "",
                 }));
             }
         }
@@ -827,6 +878,7 @@ pub fn show_index_for_table<E: StorageEngine>(
         let index_type = if idx.fulltext { "FULLTEXT" } else { "BTREE" };
         let visible = if idx.invisible { "NO" } else { "YES" };
         let expression = idx.functional_key.as_deref().unwrap_or("");
+        let index_comment = idx.comment.as_str();
         let columns = if idx.columns.is_empty() && !expression.is_empty() {
             vec![expression.to_string()]
         } else {
@@ -849,6 +901,7 @@ pub fn show_index_for_table<E: StorageEngine>(
                 index_type,
                 visible,
                 expression,
+                index_comment,
             }));
         }
     }
@@ -879,6 +932,7 @@ struct ShowIndexCell<'a> {
     index_type: &'a str,
     visible: &'a str,
     expression: &'a str,
+    index_comment: &'a str,
 }
 
 fn show_index_row(cell: ShowIndexCell<'_>) -> Row {
@@ -899,7 +953,11 @@ fn show_index_row(cell: ShowIndexCell<'_>) -> Row {
         },
         cell.index_type.into(),
         DISPLAY_EMPTY.into(),
-        DISPLAY_EMPTY.into(),
+        if cell.index_comment.is_empty() {
+            DISPLAY_EMPTY.into()
+        } else {
+            cell.index_comment.into()
+        },
         cell.visible.into(),
         if cell.expression.is_empty() {
             String::new()
@@ -1049,6 +1107,8 @@ pub fn scan_information_schema_statistics<E: StorageEngine>(
                         col.name.clone(),
                         "0".into(),
                         "BTREE".into(),
+                        DISPLAY_EMPTY.into(),
+                        DISPLAY_EMPTY.into(),
                     ]);
                 }
             }
@@ -1067,6 +1127,12 @@ pub fn scan_information_schema_statistics<E: StorageEngine>(
                         "1".into()
                     },
                     "BTREE".into(),
+                    DISPLAY_EMPTY.into(),
+                    if idx.comment.is_empty() {
+                        DISPLAY_EMPTY.into()
+                    } else {
+                        idx.comment.clone()
+                    },
                 ]);
             }
         }
@@ -1934,6 +2000,7 @@ pub fn is_information_schema_table(name: &str) -> Option<&'static str> {
         t if t.eq_ignore_ascii_case("triggers") => "triggers",
         t if t.eq_ignore_ascii_case("events") => "events",
         t if t.eq_ignore_ascii_case("processlist") => "processlist",
+        t if t.eq_ignore_ascii_case("plugins") => "plugins",
         _ => return None,
     })
 }
@@ -1955,6 +2022,7 @@ mod tests {
             virtual_generated: None,
             default: None,
             invisible: false,
+            comment: None,
         }
     }
 
@@ -1975,6 +2043,7 @@ mod tests {
                     virtual_generated: None,
                     default: None,
                     invisible: false,
+                    comment: None,
                 },
             ],
             auto_increment_next: None,
@@ -2170,6 +2239,7 @@ mod tests {
                         "rusql".to_string(),
                         "a".to_string(),
                         "BASE TABLE".to_string(),
+                        rusql_core::DISPLAY_EMPTY.to_string(),
                     ]]
                 );
             }
@@ -2517,6 +2587,7 @@ mod tests {
                     virtual_generated: None,
                     default: None,
                     invisible: false,
+                    comment: None,
                 },
                 ColumnDef {
                     name: "tag".into(),
@@ -2531,6 +2602,7 @@ mod tests {
                         parenthesized: false,
                     }),
                     invisible: false,
+                    comment: None,
                 },
                 ColumnDef {
                     name: "note".into(),
@@ -2542,6 +2614,7 @@ mod tests {
                     virtual_generated: None,
                     default: None,
                     invisible: false,
+                    comment: None,
                 },
             ],
             auto_increment_next: Some(1),
@@ -2600,6 +2673,7 @@ mod tests {
                 }),
                 default: None,
                 invisible: false,
+                comment: None,
             }],
             auto_increment_next: None,
             ..Default::default()

@@ -8,7 +8,22 @@
 
 ## 未发布
 
-**内容**：对 rusql `0.1.0-rc5` 再跑了同样的 30 条 MariaDB 10.11 `mariadb-test` 切片。0 条通过。结果集现在能回来。`main.1st` 跑完，记录不一致（`SHOW DATABASES` 没有 `mtr` 库，`SHOW TABLES IN mysql` 没有列出 MariaDB 的 `mysql` 表）。`main.comments` 停在单独的 `;` 上。其余用例死在第一条被拒绝的语句上，包括 `mtr` 辅助过程、`ENGINE=MyISAM` 和 `UPDATE IGNORE`。这不取代 `mysql-diff`。报告：[mariadb-test-rusql-2026-12-17-rc5.md](reports/mariadb-test-rusql-2026-12-17-rc5.md)。
+**内容**：重跑 MariaDB `mariadb-test` 文件时修到的 SQL 和协议问题。这不表示那些 MariaDB 结果文件已经通过。rc5 的测量仍见 [mariadb-test-rusql-2026-12-17-rc5.md](reports/mariadb-test-rusql-2026-12-17-rc5.md)。
+
+- 只有 `;` 的客户端查询返回 errno 1065 和 `Query was empty`。
+- `SELECT 1, 2` 返回两列。`SHOW TABLES IN mysql` 使用 `mysql` 库。
+- `REPLACE` 会替换唯一键冲突的行。`INSERT () VALUES ()` 写入默认值。
+- `SET timestamp=...` 之后 `NOW()` 返回该时间。`HEX('a')` 返回 `61`。
+- `SELECT ''` 是空白且非 NULL 的字符串。`SELECT 1 << 2` 返回 `4`。`SELECT 1 FROM dual` 返回一行。
+- `WHERE NOT (a AND 1)` 会丢掉 NULL 行。`SET @a=0, @b=0` 会设置两个变量。未设置的列注释或索引注释是空白字符串。
+- 以 MySQL 8.0 为准的 MariaDB `mariadb-test` 首个失败点见 [mariadb-test-fixes-2026-12-21.md](reports/mariadb-test-fixes-2026-12-21.md)。`bool` 和 `bulk_replace` 一致。
+
+```sql
+SELECT 1, 2;
+SHOW TABLES IN mysql;
+SET timestamp=unix_timestamp('2001-02-03 10:20:30');
+SELECT NOW();
+```
 
 ## 最新：测试预发布 0.1.0-rc5（2026-12-17）
 

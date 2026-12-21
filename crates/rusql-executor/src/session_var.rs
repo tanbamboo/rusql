@@ -267,14 +267,17 @@ fn user_var_name(expr: &Expr) -> Option<String> {
 }
 
 /// Evaluates `@foo`. Unset variables yield an empty cell (NULL).
-pub(crate) fn eval_user_var(
-    expr: &Expr,
-    overlay: Option<&HashMap<String, String>>,
-) -> Option<String> {
+pub(crate) fn eval_user_var(expr: &Expr, session: Option<&Session>) -> Option<String> {
     let name = user_var_name(expr)?;
     Some(
-        overlay
-            .and_then(|m| m.get(&name).cloned())
+        session
+            .and_then(|s| {
+                s.user_vars
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .get(&name)
+                    .cloned()
+            })
             .unwrap_or_default(),
     )
 }
@@ -370,6 +373,7 @@ fn default_session_var(key: &str, display_name: &str) -> Result<String, ExecErro
         "general_log" => Ok("0".into()),
         "general_log_file" => Ok(GENERAL_LOG_FILE_DEFAULT.into()),
         "log_error" => Ok(LOG_ERROR_STDERR.into()),
+        "timestamp" => Ok("0".into()),
         _ => Err(ExecError::Mysql {
             code: 1193,
             message: rusql_i18n::messages::sql_unknown_system_variable(display_name),
@@ -986,6 +990,24 @@ fn apply_set_variable(
     values: &[Expr],
 ) -> Result<QueryResult, ExecError> {
     let vars: &[ObjectName] = variables.as_ref();
+    if vars.len() > 1 || values.len() > 1 {
+        if vars.len() != values.len()
+            || vars.iter().any(|name| {
+                name.0.first().map_or(true, |ident| {
+                    !ident.value.starts_with('@') || ident.value.starts_with("@@")
+                })
+            })
+        {
+            return Err(ExecError::Message(
+                rusql_i18n::messages::sql_set_multi_assign_unsupported(),
+            ));
+        }
+        for (name, value) in vars.iter().zip(values.iter()) {
+            let raw = name.0[0].value.as_str();
+            apply_user_var_set(session, raw, value)?;
+        }
+        return Ok(QueryResult::Ok { rows_affected: 0 });
+    }
     if vars.len() != 1 || values.len() != 1 {
         return Err(ExecError::Message(
             rusql_i18n::messages::sql_set_multi_assign_unsupported(),
@@ -1027,7 +1049,15 @@ fn apply_set_variable(
             message: rusql_i18n::messages::sql_variable_is_readonly(&key),
         });
     }
-    let raw = expr_to_set_value(&values[0])?;
+    let raw = if key == "timestamp" {
+        let empty_row: rusql_storage::Row = Vec::new();
+        let empty_cols: Vec<String> = Vec::new();
+        expr_to_set_value(&values[0]).or_else(|_| {
+            crate::expr::eval_expr(&empty_row, &empty_cols, &values[0], Some(session))
+        })?
+    } else {
+        expr_to_set_value(&values[0])?
+    };
     let stored = normalize_assignment(&key, &raw)?;
     for overlay_key in overlay_keys(&key) {
         session.session_vars.insert(overlay_key, stored.clone());
@@ -1048,7 +1078,11 @@ fn apply_user_var_set(
     let empty_cols: Vec<String> = Vec::new();
     let stored = expr_to_set_value(value)
         .or_else(|_| crate::expr::eval_expr(&empty_row, &empty_cols, value, Some(session)))?;
-    session.user_vars.insert(key, stored);
+    session
+        .user_vars
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(key, stored);
     Ok(QueryResult::Ok { rows_affected: 0 })
 }
 
@@ -1104,6 +1138,9 @@ fn expr_to_set_value(expr: &Expr) -> Result<String, ExecError> {
 }
 
 fn normalize_assignment(name: &str, raw: &str) -> Result<String, ExecError> {
+    if name == "sql_mode" && raw.eq_ignore_ascii_case("default") {
+        return Ok(SQL_MODE_STUB.into());
+    }
     if name == "autocommit" {
         return match raw.trim().to_ascii_lowercase().as_str() {
             "0" | "off" | "false" | "no" => Ok("0".into()),

@@ -124,6 +124,7 @@ mod tests {
                     virtual_generated: None,
                     default: None,
                     invisible: false,
+                    comment: None,
                 },
                 ColumnDef {
                     name: "g".into(),
@@ -137,6 +138,7 @@ mod tests {
                     }),
                     default: None,
                     invisible: false,
+                    comment: None,
                 },
             ],
             auto_increment_next: None,
@@ -146,6 +148,7 @@ mod tests {
             table_stats: None,
             engine_name: None,
             temporary: false,
+            comment: None,
         }
     }
 

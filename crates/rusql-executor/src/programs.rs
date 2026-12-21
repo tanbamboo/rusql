@@ -837,7 +837,11 @@ fn assign_local_or_param_out(
         match parameter_mode(param) {
             "OUT" | "INOUT" => {
                 if let Some(uv) = user_var_key_from_call_arg(arg) {
-                    session.user_vars.insert(uv, value);
+                    session
+                        .user_vars
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .insert(uv, value);
                 }
                 return Ok(());
             }
@@ -1222,7 +1226,11 @@ fn prepare_call_arguments(
                 }
                 if param.mode.eq_ignore_ascii_case("OUT") {
                     if let Some(key) = user_var_key_from_call_arg(arg) {
-                        session.user_vars.insert(key, String::new());
+                        session
+                            .user_vars
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                            .insert(key, String::new());
                     }
                 }
                 subst.push(arg.trim().to_string());
@@ -1604,7 +1612,7 @@ pub fn execute_stored_program<E: StorageEngine>(
 
 /// UTC `YYYY-MM-DD HH:MM:SS` used to decide whether an `AT` event is due (M104).
 pub fn utc_now_stamp() -> String {
-    crate::expr::now_string()
+    crate::expr::now_string(None)
 }
 
 fn event_is_due(meta: &rusql_core::EventMeta, now: &str) -> bool {
@@ -2100,7 +2108,11 @@ mod tests {
         };
         assert_eq!(rows, vec![vec!["2".to_string()]]);
 
-        session.user_vars.insert("n".into(), "99".into());
+        session
+            .user_vars
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert("n".into(), "99".into());
         let create2 = try_parse_stored_program(
             "CREATE PROCEDURE gap_uv() BEGIN DECLARE n INT DEFAULT 1; SELECT n, @n; END",
         )

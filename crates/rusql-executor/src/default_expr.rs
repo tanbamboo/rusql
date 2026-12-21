@@ -71,7 +71,8 @@ pub fn apply_insert_column_defaults(
         if col.is_virtual_generated() {
             continue;
         }
-        let needs = !provided[i] || crate::generated_column::is_default_insert_value(&row[i]);
+        // A provided SQL NULL is stored as an empty cell. Do not replace it with DEFAULT.
+        let needs = !provided[i];
         if !needs {
             continue;
         }

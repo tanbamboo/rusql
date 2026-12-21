@@ -286,6 +286,7 @@ pub fn apply_wal_record(heap: &mut HeapEngine, record: WalRecord) -> Result<(), 
             table_stats: None,
             engine_name: None,
             temporary: false,
+            comment: None,
         }),
         WalRecord::SetAutoIncrement { table, next } => heap.set_auto_increment(&table, next),
         WalRecord::SetTableStats { table, stats } => heap.store_table_stats(&table, stats),
@@ -295,6 +296,7 @@ pub fn apply_wal_record(heap: &mut HeapEngine, record: WalRecord) -> Result<(), 
             table,
             columns,
             column,
+            comment,
         } => {
             if column.as_deref() == Some(crate::wal::FULLTEXT_INDEX_WAL_MARKER) {
                 return heap.create_index(IndexMeta {
@@ -304,6 +306,7 @@ pub fn apply_wal_record(heap: &mut HeapEngine, record: WalRecord) -> Result<(), 
                     invisible: false,
                     functional_key: None,
                     fulltext: true,
+                    comment,
                 });
             }
             if let Some(ref col) = column {
@@ -315,6 +318,7 @@ pub fn apply_wal_record(heap: &mut HeapEngine, record: WalRecord) -> Result<(), 
                         invisible: false,
                         functional_key: Some(expr.to_string()),
                         fulltext: false,
+                        comment,
                     });
                 }
             }
@@ -332,6 +336,7 @@ pub fn apply_wal_record(heap: &mut HeapEngine, record: WalRecord) -> Result<(), 
                 invisible: false,
                 functional_key: None,
                 fulltext: false,
+                comment,
             })
         }
         WalRecord::DropTable { name } => heap.drop_table(&name),
@@ -1116,6 +1121,7 @@ mod tests {
                 invisible: false,
                 functional_key: None,
                 fulltext: false,
+                comment: String::new(),
             })
             .unwrap();
         }
@@ -1217,6 +1223,7 @@ mod tests {
                         virtual_generated: None,
                         default: None,
                         invisible: false,
+                        comment: None,
                     },
                     ColumnDef::new("name", "VARCHAR(16)"),
                 ],

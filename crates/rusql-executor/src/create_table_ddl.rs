@@ -135,6 +135,7 @@ fn table_meta_from_like(
         table_stats: None,
         engine_name: None,
         temporary: false,
+        comment: None,
     })
 }
 
@@ -182,6 +183,7 @@ fn ctas_meta_inferred(
         table_stats: None,
         engine_name: None,
         temporary: false,
+        comment: None,
     })
 }
 

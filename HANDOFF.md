@@ -2,9 +2,9 @@
 
 | Field | Value |
 |-------|-------|
-| Last updated | 2026-12-17 |
-| Branch | `main` |
-| Next step | `v0.1.0-rc5` is the current developer preview. `rusql-server --version` prints `0.1.0-rc5`. `VERSION()` stays `8.0.33-rusql`. The fundamental checklist is 97 match, 1 difference, 0 gap. The difference is `SHOW INDEX` cardinality. SQLTools and DataGrip can log in, browse objects, and show table records. `.github/workflows/release.yml` attaches binaries when the `v0.1.0-rc5` tag is pushed. **#362 (M209) and #363 (M210) stay open.** Ultimate MySQL 8.0 goal is **not** complete. |
+| Last updated | 2026-12-21 |
+| Branch | `cursor/mariadb-test-fixes-a19d` |
+| Next step | The 2026-12-21 MariaDB `mariadb-test` rerun is in `docs/en/reports/mariadb-test-fixes-2026-12-21.md`. `bool` and `bulk_replace` match. Remaining first stops are classified there and are MySQL 8.0 behavior or MariaDB harness statements. Re-run that 30-file slice after merge. `v0.1.0-rc5` is the current developer preview. `rusql-server --version` prints `0.1.0-rc5`. `VERSION()` stays `8.0.33-rusql`. The fundamental checklist is 97 match, 1 difference, 0 gap. The difference is `SHOW INDEX` cardinality. SQLTools and DataGrip can log in, browse objects, and show table records. `.github/workflows/release.yml` attaches binaries when the `v0.1.0-rc5` tag is pushed. **#362 (M209) and #363 (M210) stay open.** Ultimate MySQL 8.0 goal is **not** complete. |
 
 ## Ultimate goal
 
@@ -52,6 +52,7 @@
 
 ## Recent Progress
 
+- **MariaDB mariadb-test first stops** — The rc5 slice stopped on rusql rejects and on MariaDB harness statements. This branch returns errno 1065 for a lone `;`, evaluates `SELECT` without `FROM`, honors `SHOW TABLES IN`, and accepts the MySQL forms that those files hit first (`REPLACE` on a unique key, `INSERT () VALUES ()`, `SET timestamp`, `HEX`, `UPDATE IGNORE`, `ENGINE=MyISAM` as the existing engine). `WHERE` keeps only TRUE. `HIGH_NOT_PRECEDENCE` changes `NOT a BETWEEN`. `SET @a=0, @b=0` returns one OK packet. Unset `information_schema` comments are blank strings. `main.bool` and `main.bulk_replace` match. `main.view` skips because partitioning is not loaded. Remaining first stops match MySQL 8.0 or are MariaDB harness statements: `mtr.add_suppression`, `join_cache_level`, `max_session_mem_used`, `information_schema.global_variables`, `EXPLAIN EXTENDED`, and `ONLY_FULL_GROUP_BY` errno 1055. Does **not** complete MySQL 8.0.
 - **MariaDB mariadb-test slice on rc5** — Ubuntu `mariadb-test` 10.11.14 against `rusql-server 0.1.0-rc5` (`6d19324`) on port 3326. Same 30 `main` cases as 2026-12-16: 0 pass, 1 result diff (`main.1st`), 1 hang (`main.comments` on a lone `;`), 28 SQL. The metadata EOF is present, so the December 16 client-error-2000 class did not recur. Eight SQL stops are `mtr` helpers. Report: [mariadb-test-rusql-2026-12-17-rc5.md](docs/en/reports/mariadb-test-rusql-2026-12-17-rc5.md) (+ zh-CN). Does **not** complete MySQL 8.0 and does not replace `mysql-diff`.
 - **0.1.0-rc5 developer preview** — Workspace version `0.1.0-rc5`. `VERSION()` stays `8.0.33-rusql`. Fundamental suite 97 match, 1 difference, 0 gap. The difference is `SHOW INDEX` primary-key cardinality (`4` on rusql, `3` on this MySQL 8.0.46). SQLTools and DataGrip login, database list, object folders, columns, and Show Table Records are in this tag. **#362 and #363 stay open.** Not a MySQL 8.0 drop-in. Reports: [v0.1.0-rc5-test-report.md](docs/en/reports/v0.1.0-rc5-test-report.md), [fundamental-protocol-suite-2026-12-17-rc5.md](docs/en/reports/fundamental-protocol-suite-2026-12-17-rc5.md).
 - **SQLTools / DataGrip table records** — Show Table Records runs `SELECT *` with `LIMIT`/`OFFSET` and `SELECT count(1) AS total`. `COUNT(1)` returns one row. Indexes under a table use `ORDER BY "name"` on `information_schema.STATISTICS`, including `WHERE 1=1`. `COUNT(column)` still skips NULL. `SELECT * FROM information_schema.STATISTICS` keeps its column list. SBFP-20261217-005. Does **not** complete MySQL 8.0.

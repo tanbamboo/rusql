@@ -375,6 +375,7 @@ mod tests {
             table_stats: None,
             engine_name: None,
             temporary: false,
+            comment: None,
         };
         let child = TableMeta {
             name: "child".into(),
@@ -398,6 +399,7 @@ mod tests {
             table_stats: None,
             engine_name: None,
             temporary: false,
+            comment: None,
         };
         eng.create_table(parent.clone()).unwrap();
         eng.create_table(child.clone()).unwrap();

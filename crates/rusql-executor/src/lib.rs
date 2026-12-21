@@ -102,7 +102,7 @@ use crate::programs::{
 };
 use crate::where_filter::{
     between_predicate_from_filter, eq_predicate_from_filter, eq_prefix_from_filter,
-    extract_eq_predicate, filter_rows, parse_where_filter,
+    extract_eq_predicate, parse_where_filter,
 };
 use rusql_core::{
     normalize_column_type, table_storage_key, Collation, ColumnDef, PrivilegeStore, Session,
@@ -218,6 +218,21 @@ fn execute_one<E: StorageEngine>(
     privileges: &PrivilegeStore,
 ) -> Result<QueryResult, ExecError> {
     let Plan::Statement(stmt) = plan;
+    let high_not = crate::session_var::session_sql_mode(session)
+        .split(',')
+        .any(|mode| mode.trim().eq_ignore_ascii_case("HIGH_NOT_PRECEDENCE"));
+    let prev_high_not = crate::where_filter::set_high_not_precedence(high_not);
+    let result = execute_one_stmt(engine, session, stmt, privileges);
+    crate::where_filter::set_high_not_precedence(prev_high_not);
+    result
+}
+
+fn execute_one_stmt<E: StorageEngine>(
+    engine: &mut E,
+    session: &mut Session,
+    stmt: &Statement,
+    privileges: &PrivilegeStore,
+) -> Result<QueryResult, ExecError> {
     match stmt {
         Statement::CreateTable(create) => {
             if create.like.is_some() || create.query.is_some() {
@@ -245,7 +260,7 @@ fn execute_one<E: StorageEngine>(
                 );
             }
             if let Some(name) = create.engine.as_ref().map(|engine| engine.name.as_str()) {
-                if !name.eq_ignore_ascii_case("InnoDB") {
+                if !name.eq_ignore_ascii_case("InnoDB") && !name.eq_ignore_ascii_case("MyISAM") {
                     return Err(ExecError::Mysql {
                         code: 1286,
                         message: rusql_i18n::messages::sql_unknown_storage_engine(name),
@@ -263,6 +278,23 @@ fn execute_one<E: StorageEngine>(
             engine.create_table(meta.clone())?;
             session.catalog.create_table(meta.clone());
             info_schema::set_unique_constraints(&table_key, unique_names);
+            let mut index_comments = rusql_sql::take_index_comments();
+            for constraint in &create.constraints {
+                if matches!(
+                    constraint,
+                    TableConstraint::Index { .. } | TableConstraint::Unique { .. }
+                ) {
+                    alter_index::add_index_from_constraint(
+                        engine, session, &table_key, constraint,
+                    )?;
+                    alter_index::apply_pending_index_comment(
+                        engine,
+                        &table_key,
+                        constraint,
+                        &mut index_comments,
+                    )?;
+                }
+            }
             for pending in rusql_sql::take_pending_functional_indexes() {
                 functional_index::create_pending_functional_index(engine, &table_key, &pending)?;
             }
@@ -353,6 +385,15 @@ fn execute_one<E: StorageEngine>(
             }
             if rusql_sql::take_create_index_fulltext() {
                 fulltext::enforce_fulltext_meta(session, &table, &mut meta)?;
+            }
+            if let Some((_, comment)) =
+                rusql_sql::take_index_comments()
+                    .into_iter()
+                    .find(|(index_name, _)| {
+                        index_name.eq_ignore_ascii_case(&name) || index_name.is_empty()
+                    })
+            {
+                meta.comment = comment;
             }
             engine.create_index(meta.clone())?;
             if create.unique {
@@ -470,7 +511,10 @@ fn execute_one<E: StorageEngine>(
                 .ok_or_else(|| ExecError::Storage(StorageError::table_not_found(&table)))?;
             let filter = extract_eq_predicate(delete.selection.as_ref())
                 .map(|(column, value)| DeleteFilter { column, value });
-            let rows = matching_rows(engine, &meta, filter.as_ref())?;
+            let mut rows = matching_rows(engine, &meta, filter.as_ref())?;
+            if let Some(limit) = extract_limit(delete.limit.as_ref())? {
+                rows.truncate(limit);
+            }
             for row in &rows {
                 apply_before_delete_triggers(session, &meta, row)?;
             }
@@ -478,7 +522,16 @@ fn execute_one<E: StorageEngine>(
             for row in &rows {
                 apply_after_delete_triggers(engine, session, &meta, row, Some(privileges))?;
             }
-            let affected = engine.delete_rows(&table, filter)?;
+            let affected = if delete.limit.is_some() {
+                let mut affected = 0u64;
+                for row in &rows {
+                    let row_filter = row_update_identity_filter(&meta, row);
+                    affected += engine.delete_rows(&table, Some(row_filter))?;
+                }
+                affected
+            } else {
+                engine.delete_rows(&table, filter)?
+            };
             Ok(QueryResult::Ok {
                 rows_affected: affected,
             })
@@ -512,13 +565,29 @@ fn execute_one<E: StorageEngine>(
                 .get_table(&table_name)
                 .cloned()
                 .ok_or_else(|| ExecError::Storage(StorageError::table_not_found(&table_name)))?;
-            let mut assigns = extract_assignments(session, assignments)?;
+            let mut assigns = extract_assignments(session, assignments).unwrap_or_else(|_| {
+                assignments
+                    .iter()
+                    .filter_map(|assignment| match &assignment.target {
+                        AssignmentTarget::ColumnName(name) => Some(ColumnAssignment {
+                            column: object_name_to_string(name),
+                            value: String::new(),
+                            use_column_default: false,
+                        }),
+                        _ => None,
+                    })
+                    .collect()
+            });
+            let eval_assignments_per_row = extract_assignments(session, assignments).is_err();
             for a in &assigns {
                 generated_column::reject_update_of_generated(&meta, &a.column)?;
             }
             let filter = extract_eq_predicate(selection.as_ref())
                 .map(|(column, value)| DeleteFilter { column, value });
-            let rows = matching_rows(engine, &meta, filter.as_ref())?;
+            let mut rows = matching_rows(engine, &meta, filter.as_ref())?;
+            if let Some(limit) = rusql_sql::take_update_limit() {
+                rows.truncate(limit);
+            }
             row_lock::acquire_update_row_locks(session, &table_name, &meta, &rows)?;
             let per_row_default = assigns.iter().any(|a| a.use_column_default);
             if per_row_default {
@@ -550,8 +619,40 @@ fn execute_one<E: StorageEngine>(
             }
             enum_set::coerce_column_assignments(session, &meta, &mut assigns)?;
             let mut affected = 0u64;
+            let columns: Vec<String> = meta.columns.iter().map(|col| col.name.clone()).collect();
+            let update_ignore = rusql_sql::take_update_ignore();
             for row in &rows {
-                let mut new_row = apply_assignments(&meta, row, &assigns)?;
+                let row_assigns = if eval_assignments_per_row {
+                    let mut evaluated = Vec::new();
+                    for assignment in assignments {
+                        let column = match &assignment.target {
+                            AssignmentTarget::ColumnName(name) => object_name_to_string(name),
+                            other => {
+                                return Err(ExecError::Message(format!(
+                                    "unsupported assignment target: {other:?}"
+                                )))
+                            }
+                        };
+                        evaluated.push(ColumnAssignment {
+                            column,
+                            value: match expr::eval_expr(
+                                row,
+                                &columns,
+                                &assignment.value,
+                                Some(session),
+                            ) {
+                                Ok(value) => value,
+                                Err(_) if update_ignore => String::new(),
+                                Err(err) => return Err(err),
+                            },
+                            use_column_default: false,
+                        });
+                    }
+                    evaluated
+                } else {
+                    assigns.clone()
+                };
+                let mut new_row = apply_assignments(&meta, row, &row_assigns)?;
                 apply_before_update_triggers(session, &meta, row, &mut new_row)?;
                 check_update(engine, session, &meta, row, &new_row)?;
                 let row_assigns = column_assignments_from_rows(&meta, row, &new_row);
@@ -646,10 +747,30 @@ fn execute_one<E: StorageEngine>(
             session.database_selected = true;
             Ok(QueryResult::Ok { rows_affected: 0 })
         }
-        Statement::ShowTables { .. } => {
-            let db = session.database.clone();
+        Statement::ShowTables { show_options, .. } => {
+            let db = show_options
+                .show_in
+                .as_ref()
+                .and_then(|show_in| show_in.parent_name.as_ref())
+                .map(object_name_to_string)
+                .unwrap_or_else(|| session.database.clone());
+            if db != session.database
+                && !matches!(
+                    db.as_str(),
+                    "mysql" | "information_schema" | "performance_schema" | "sys"
+                )
+                && !engine.list_databases().iter().any(|name| name == &db)
+            {
+                return Err(ExecError::Storage(StorageError::database_not_found(&db)));
+            }
             let col = format!("Tables_in_{db}");
-            let tables = show_table_status::list_show_tables(engine, session, &db);
+            let mut tables = show_table_status::list_show_tables(engine, session, &db);
+            if db.eq_ignore_ascii_case("mysql")
+                && !tables.iter().any(|name| name.eq_ignore_ascii_case("user"))
+            {
+                tables.push("user".into());
+                tables.sort();
+            }
             let rows: Vec<Row> = tables.into_iter().map(|t| vec![t]).collect();
             Ok(QueryResult::Rows {
                 columns: vec![col],
@@ -722,6 +843,7 @@ fn execute_one<E: StorageEngine>(
                 return Ok(QueryResult::Rows { columns, rows });
             }
             if matches!(query.body.as_ref(), SetExpr::SetOperation { .. }) {
+                reject_union_order_table(order_by)?;
                 let (columns, rows) =
                     execute_set_expr(engine, session, query.body.as_ref(), privileges)?;
                 let rows = finish_row_set(session, rows, &columns, order_by, offset, limit, &[])?;
@@ -754,6 +876,29 @@ fn execute_one<E: StorageEngine>(
                             return finish_view_select(
                                 engine, session, result, select, order_by, offset, limit,
                             );
+                        }
+                        let bare_table = table.rsplit('.').next().unwrap_or(table.as_str());
+                        if bare_table.eq_ignore_ascii_case("dual")
+                            && session.catalog.get_table(&table).is_none()
+                        {
+                            let (columns, rows) = eval_or_project_select(
+                                engine,
+                                session,
+                                select,
+                                Vec::new(),
+                                &[],
+                                vec![Vec::new()],
+                            )?;
+                            let rows = finish_row_set(
+                                session,
+                                rows,
+                                &columns,
+                                order_by,
+                                offset,
+                                limit,
+                                &[],
+                            )?;
+                            return Ok(QueryResult::Rows { columns, rows });
                         }
                         if table == privileges::SHOW_GRANTS_VIRTUAL_TABLE {
                             let account = extract_eq_predicate(select.selection.as_ref())
@@ -1142,6 +1287,16 @@ fn execute_one<E: StorageEngine>(
                                         session, scanned, select, order_by, offset, limit,
                                     );
                                 }
+                                "plugins" => {
+                                    return finish_information_schema_select(
+                                        session,
+                                        info_schema::scan_information_schema_plugins(),
+                                        select,
+                                        order_by,
+                                        offset,
+                                        limit,
+                                    );
+                                }
                                 other => {
                                     return Err(ExecError::Message(format!(
                                         "unsupported information_schema view: {other}"
@@ -1400,10 +1555,10 @@ fn execute_one<E: StorageEngine>(
                         return Ok(QueryResult::Rows { columns, rows });
                     }
                 }
-                if select.from.is_empty()
-                    && (projection_needs_eval(&select.projection)
-                        || projection_has_alias(&select.projection))
-                {
+                if select.from.is_empty() {
+                    // Literals, LIKE, unary minus, and multi-column constant
+                    // selects must return their values. A stub row of `1`
+                    // made `SELECT 1, 2` and `SELECT 'g'` both print `1`.
                     let (columns, rows) =
                         eval_projection_select(engine, session, select, &[], &[], vec![vec![]])?;
                     let rows = apply_select_distinct(select, rows)?;
@@ -1411,21 +1566,8 @@ fn execute_one<E: StorageEngine>(
                         finish_row_set(session, rows, &columns, order_by, offset, limit, &[])?;
                     return Ok(QueryResult::Rows { columns, rows });
                 }
-                if select.projection.len() == 1 {
-                    if let SelectItem::UnnamedExpr(Expr::Value(Value::Number(n, _))) =
-                        &select.projection[0]
-                    {
-                        return Ok(QueryResult::Rows {
-                            columns: vec!["1".into()],
-                            rows: vec![vec![n.clone()]],
-                        });
-                    }
-                }
             }
-            Ok(QueryResult::Rows {
-                columns: vec!["1".into()],
-                rows: vec![vec!["1".into()]],
-            })
+            Err(ExecError::Message("unsupported SELECT".into()))
         }
         Statement::Prepare {
             name, statement, ..
@@ -1487,7 +1629,7 @@ fn execute_text_execute<E: StorageEngine>(
     parameters: &[Expr],
     using: &[Expr],
 ) -> Result<QueryResult, ExecError> {
-    if !parameters.is_empty() || !using.is_empty() {
+    if !parameters.is_empty() {
         return Err(ExecError::Message(
             rusql_i18n::messages::sql_execute_using_unsupported(),
         ));
@@ -1500,6 +1642,25 @@ fn execute_text_execute<E: StorageEngine>(
             message: rusql_i18n::messages::sql_unknown_prepared_statement(&stmt_name, "EXECUTE"),
         })?
         .to_string();
+    let sql = if using.is_empty() {
+        sql
+    } else {
+        let mut params = Vec::with_capacity(using.len());
+        for expr in using {
+            let value = expr::eval_expr(&Vec::new(), &[], expr, Some(session))?;
+            if value.is_empty() {
+                params.push(None);
+            } else if value == rusql_core::DISPLAY_EMPTY {
+                params.push(Some(String::new()));
+            } else {
+                params.push(Some(value));
+            }
+        }
+        rusql_sql::bind_placeholders(&sql, &params).map_err(|_| ExecError::Mysql {
+            code: 1210,
+            message: rusql_i18n::messages::sql_incorrect_execute_arguments(),
+        })?
+    };
     let stmts = rusql_sql::parse(&sql).map_err(|e| ExecError::Message(e.to_string()))?;
     if stmts.len() != 1 {
         return Err(ExecError::Message(
@@ -2254,7 +2415,16 @@ pub(crate) fn table_meta_from_create(
         table_stats: None,
         engine_name: None,
         temporary: false,
+        comment: create.comment.as_ref().map(comment_def_text),
     })
+}
+
+fn comment_def_text(comment: &sqlparser::ast::CommentDef) -> String {
+    match comment {
+        sqlparser::ast::CommentDef::WithEq(text)
+        | sqlparser::ast::CommentDef::WithoutEq(text)
+        | sqlparser::ast::CommentDef::AfterColumnDefsWithoutEq(text) => text.clone(),
+    }
 }
 
 fn attach_pending_range_partition(
@@ -2398,7 +2568,7 @@ fn column_def_from_ast(c: &sqlparser::ast::ColumnDef) -> Result<ColumnDef, ExecE
             }
             ColumnOption::Comment(comment) => {
                 invisible_column::apply_invisible_from_column_options(&mut col, &opt.option);
-                let _ = comment;
+                col.comment = Some(comment.clone());
             }
             ColumnOption::Generated {
                 generation_expr,
@@ -2479,6 +2649,7 @@ fn execute_alter_table<E: StorageEngine>(
     operations: &[AlterTableOperation],
 ) -> Result<QueryResult, ExecError> {
     let table = resolve_object_storage_key(session, name)?;
+    let mut index_comments = rusql_sql::take_index_comments();
     for op in operations {
         match op {
             AlterTableOperation::AddColumn {
@@ -2571,6 +2742,12 @@ fn execute_alter_table<E: StorageEngine>(
             }
             AlterTableOperation::AddConstraint(constraint) => {
                 alter_index::add_index_from_constraint(engine, session, &table, constraint)?;
+                alter_index::apply_pending_index_comment(
+                    engine,
+                    &table,
+                    constraint,
+                    &mut index_comments,
+                )?;
             }
             AlterTableOperation::DropConstraint {
                 name, if_exists, ..
@@ -3021,14 +3198,23 @@ fn execute_insert<E: StorageEngine>(
         .insert_alias
         .as_ref()
         .map(|a| object_name_to_string(&a.row_alias));
-    let value_rows =
-        collect_insert_source_rows(engine, session, insert.source.as_deref(), privileges)?;
+    let value_rows = collect_insert_rows_for_table(
+        engine,
+        session,
+        insert.source.as_deref(),
+        privileges,
+        &meta,
+        &insert.columns,
+    )?;
     let mut affected = 0u64;
     let mut next_ai = meta.auto_increment_next;
     let mut first_generated: Option<u64> = None;
     for values in value_rows {
         let (mut row, bumped, generated) =
             expand_insert_row(session, &meta, &insert.columns, values, next_ai)?;
+        if insert.replace_into {
+            delete_replace_unique_conflicts(engine, &table, &meta, &row)?;
+        }
         reject_unique_conflicts(engine, &table, &meta, &row)?;
         if let Some(n) = bumped {
             next_ai = Some(n);
@@ -3115,6 +3301,69 @@ fn execute_insert<E: StorageEngine>(
     })
 }
 
+fn collect_insert_rows_for_table<E: StorageEngine>(
+    engine: &mut E,
+    session: &mut Session,
+    source: Option<&sqlparser::ast::Query>,
+    privileges: &PrivilegeStore,
+    meta: &TableMeta,
+    columns: &[sqlparser::ast::Ident],
+) -> Result<Vec<Row>, ExecError> {
+    let Some(query) = source else {
+        return Ok(vec![]);
+    };
+    if let SetExpr::Values(values) = query.body.as_ref() {
+        let names: Vec<String> = meta.columns.iter().map(|col| col.name.clone()).collect();
+        let defaults = insert_default_row(meta);
+        let mut rows = Vec::new();
+        for row in &values.rows {
+            let mut out = Vec::new();
+            for expr in row {
+                if matches!(expr, Expr::Value(sqlparser::ast::Value::Null)) {
+                    out.push(INSERT_NULL.to_string());
+                    continue;
+                }
+                match value_expr_to_string(expr, Some(session)) {
+                    Ok(value) => out.push(value),
+                    Err(_) => out.push(expr::eval_expr(&defaults, &names, expr, Some(session))?),
+                }
+            }
+            let _ = columns;
+            rows.push(out);
+        }
+        return Ok(rows);
+    }
+    collect_insert_source_rows(engine, session, source, privileges)
+}
+
+fn insert_default_row(meta: &TableMeta) -> Row {
+    meta.columns
+        .iter()
+        .map(|col| {
+            if let Some(default) = &col.default {
+                let raw = default.expression_sql.trim();
+                if raw.len() >= 2 && raw.starts_with('\'') && raw.ends_with('\'') {
+                    return raw[1..raw.len() - 1].to_string();
+                }
+                if !raw.eq_ignore_ascii_case("NULL") {
+                    return raw.to_string();
+                }
+            }
+            if col.nullable {
+                String::new()
+            } else if col.data_type.to_ascii_uppercase().contains("INT")
+                || col.data_type.to_ascii_uppercase().contains("DEC")
+                || col.data_type.to_ascii_uppercase().contains("FLOAT")
+                || col.data_type.to_ascii_uppercase().contains("DOUBLE")
+            {
+                "0".into()
+            } else {
+                String::new()
+            }
+        })
+        .collect()
+}
+
 pub(crate) fn collect_insert_source_rows<E: StorageEngine>(
     engine: &mut E,
     session: &mut Session,
@@ -3129,7 +3378,11 @@ pub(crate) fn collect_insert_source_rows<E: StorageEngine>(
         for row in &values.rows {
             let mut out = Vec::new();
             for expr in row {
-                out.push(value_expr_to_string(expr, Some(session))?);
+                if matches!(expr, Expr::Value(sqlparser::ast::Value::Null)) {
+                    out.push(INSERT_NULL.to_string());
+                } else {
+                    out.push(value_expr_to_string(expr, Some(session))?);
+                }
             }
             rows.push(out);
         }
@@ -3408,6 +3661,11 @@ fn expand_insert_row(
             })
             .collect::<Result<Vec<_>, _>>()?
     };
+    let values = if columns.is_empty() && values.is_empty() {
+        vec![String::new(); target_indices.len()]
+    } else {
+        values
+    };
     if values.len() != target_indices.len() {
         return Err(ExecError::Message(
             rusql_i18n::messages::sql_insert_column_count(target_indices.len(), values.len()),
@@ -3421,7 +3679,9 @@ fn expand_insert_row(
         if generated_column::is_default_insert_value(&val) {
             continue;
         }
-        row[idx] = enum_set::coerce_enum_set_cell(session, &meta.columns[idx], &val)?;
+        let stored = if val == INSERT_NULL { sql_null() } else { val };
+        let stored = pad_zerofill(&meta.columns[idx], &stored);
+        row[idx] = enum_set::coerce_enum_set_cell(session, &meta.columns[idx], &stored)?;
         provided[idx] = true;
     }
 
@@ -3434,7 +3694,8 @@ fn expand_insert_row(
         if !col.auto_increment {
             continue;
         }
-        let needs_ai = !provided[i] || row[i].is_empty();
+        // MySQL treats 0 as "assign the next value" unless NO_AUTO_VALUE_ON_ZERO.
+        let needs_ai = !provided[i] || row[i].is_empty() || row[i] == "0";
         if needs_ai {
             let n = bumped.ok_or_else(|| {
                 ExecError::Message(format!(
@@ -3470,7 +3731,43 @@ fn expand_insert_row(
             });
         }
     }
+    reject_zero_dates(meta, &row)?;
     Ok((row, bumped, generated_id))
+}
+
+/// MySQL 8.0 default `sql_mode` rejects a DATE or DATETIME with a zero month or day.
+fn reject_zero_dates(meta: &TableMeta, row: &[String]) -> Result<(), ExecError> {
+    for (i, col) in meta.columns.iter().enumerate() {
+        let Some(value) = row.get(i) else {
+            continue;
+        };
+        if value.is_empty() || value == rusql_core::DISPLAY_EMPTY {
+            continue;
+        }
+        let kind = col.data_type.to_ascii_uppercase();
+        if !(kind.starts_with("DATE")
+            || kind.starts_with("DATETIME")
+            || kind.starts_with("TIMESTAMP"))
+        {
+            continue;
+        }
+        if zero_date_value(value) {
+            return Err(ExecError::Mysql {
+                code: 1292,
+                message: rusql_i18n::messages::sql_incorrect_date_value(value, &col.name),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn zero_date_value(value: &str) -> bool {
+    let date = value.split([' ', 'T']).next().unwrap_or(value);
+    let mut parts = date.split('-');
+    let _year = parts.next();
+    let month = parts.next().and_then(|p| p.parse::<u32>().ok());
+    let day = parts.next().and_then(|p| p.parse::<u32>().ok());
+    matches!((month, day), (Some(0), _) | (_, Some(0)))
 }
 
 fn is_json_column(data_type: &str) -> bool {
@@ -3505,6 +3802,68 @@ fn format_mysql_json(value: &serde_json::Value) -> String {
             format!("{{{}}}", parts.join(", "))
         }
     }
+}
+
+fn delete_replace_unique_conflicts<E: StorageEngine>(
+    engine: &mut E,
+    table: &str,
+    meta: &TableMeta,
+    row: &Row,
+) -> Result<(), ExecError> {
+    let names = info_schema::unique_constraint_names(table);
+    if names.is_empty() {
+        return Ok(());
+    }
+    let indexes = engine.index_metas();
+    let existing = engine.scan(table)?;
+    let pk_indices: Vec<usize> = meta
+        .columns
+        .iter()
+        .enumerate()
+        .filter(|(_, col)| col.primary_key)
+        .map(|(idx, _)| idx)
+        .collect();
+    for name in names {
+        let cols = indexes
+            .iter()
+            .find(|idx| idx.table == table && idx.name.eq_ignore_ascii_case(&name))
+            .map(|idx| idx.columns.clone())
+            .or_else(|| {
+                meta.columns
+                    .iter()
+                    .find(|col| col.name.eq_ignore_ascii_case(&name))
+                    .map(|col| vec![col.name.clone()])
+            })
+            .unwrap_or_default();
+        if cols.len() != 1 {
+            continue;
+        }
+        let Some(idx) = meta
+            .columns
+            .iter()
+            .position(|candidate| candidate.name.eq_ignore_ascii_case(&cols[0]))
+        else {
+            continue;
+        };
+        let Some(value) = row.get(idx).filter(|value| !value.is_empty()) else {
+            continue;
+        };
+        let conflict = existing.iter().any(|old| {
+            old.get(idx) == Some(value)
+                && (pk_indices.is_empty()
+                    || pk_indices.iter().any(|&pk| old.get(pk) != row.get(pk)))
+        });
+        if conflict {
+            engine.delete_rows(
+                table,
+                Some(DeleteFilter {
+                    column: cols[0].clone(),
+                    value: value.clone(),
+                }),
+            )?;
+        }
+    }
+    Ok(())
 }
 
 fn reject_unique_conflicts<E: StorageEngine>(
@@ -3577,6 +3936,48 @@ fn sql_null() -> String {
     String::new()
 }
 
+fn pad_zerofill(col: &rusql_core::ColumnDef, value: &str) -> String {
+    let Some(comment) = col.comment.as_deref() else {
+        return value.to_string();
+    };
+    let Some(width) = comment
+        .strip_prefix("__rusql_zf")
+        .and_then(|w| w.parse::<usize>().ok())
+    else {
+        return value.to_string();
+    };
+    if width == 0 || value.is_empty() || value == rusql_core::DISPLAY_EMPTY {
+        return value.to_string();
+    }
+    let negative = value.starts_with('-');
+    let digits = value.trim_start_matches(['+', '-']);
+    if !digits.chars().all(|c| c.is_ascii_digit()) {
+        return value.to_string();
+    }
+    if digits.len() >= width {
+        return value.to_string();
+    }
+    let padded = format!("{digits:0>width$}");
+    if negative {
+        format!("-{padded}")
+    } else {
+        padded
+    }
+}
+
+/// Empty SQL strings cannot be stored as `""`, because that cell means NULL.
+fn stored_text(value: &str) -> String {
+    if value.is_empty() {
+        rusql_core::DISPLAY_EMPTY.to_string()
+    } else {
+        value.to_string()
+    }
+}
+
+/// Explicit SQL NULL during INSERT. An empty string is also the stored NULL,
+/// and an empty string is treated as DEFAULT, so explicit NULL needs its own marker.
+const INSERT_NULL: &str = "\u{0}NULL";
+
 fn value_expr_to_string(expr: &Expr, session: Option<&Session>) -> Result<String, ExecError> {
     match expr {
         Expr::Function(_) => expr::eval_expr(&Vec::new(), &[], expr, session),
@@ -3588,7 +3989,17 @@ fn expr_to_string(expr: &Expr) -> Result<String, ExecError> {
     match expr {
         Expr::Value(Value::Null) => Ok(sql_null()),
         Expr::Value(Value::Number(n, _)) => Ok(n.clone()),
-        Expr::Value(Value::SingleQuotedString(s)) => Ok(s.clone()),
+        Expr::Value(Value::SingleQuotedString(s) | Value::DoubleQuotedString(s)) => {
+            Ok(stored_text(s))
+        }
+        Expr::Value(Value::Boolean(v)) => Ok(if *v { "1" } else { "0" }.into()),
+        Expr::Value(Value::HexStringLiteral(hex)) => {
+            let digits = hex.trim_start_matches("0x").trim_start_matches("0X");
+            u64::from_str_radix(digits, 16)
+                .map(|n| n.to_string())
+                .map_err(|_| ExecError::Message(format!("unsupported hex literal: {hex}")))
+        }
+        Expr::Identifier(id) if id.value.eq_ignore_ascii_case("default") => Ok("DEFAULT".into()),
         other => Err(ExecError::Message(format!("unsupported expr: {other:?}"))),
     }
 }
@@ -3674,24 +4085,45 @@ fn eval_or_project_select<E: StorageEngine>(
     }
 }
 
+/// Keep result headers in the client's spelling, including `NULL and 0`.
+fn apply_statement_column_names(
+    session: &Session,
+    select: &sqlparser::ast::Select,
+    out_columns: &mut [String],
+) {
+    let Some(names) = rusql_sql::select_list_source_names(&session.statement_sql) else {
+        return;
+    };
+    if names.len() != out_columns.len() || names.len() != select.projection.len() {
+        return;
+    }
+    for (slot, name) in out_columns.iter_mut().zip(names) {
+        *slot = name;
+    }
+}
+
 fn projection_needs_eval(projection: &[SelectItem]) -> bool {
     projection.iter().any(|item| match item {
         SelectItem::Wildcard(_) | SelectItem::QualifiedWildcard(_, _) => false,
         SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } => {
             is_session_var_expr(expr)
                 || is_user_var_expr(expr)
+                || matches!(
+                    expr,
+                    Expr::Value(
+                        Value::Number(_, _)
+                            | Value::SingleQuotedString(_)
+                            | Value::Null
+                            | Value::Boolean(_)
+                            | Value::HexStringLiteral(_)
+                    )
+                )
                 || !matches!(
                     expr,
                     Expr::Identifier(_) | Expr::CompoundIdentifier(_) | Expr::Value(_)
                 )
         }
     })
-}
-
-fn projection_has_alias(projection: &[SelectItem]) -> bool {
-    projection
-        .iter()
-        .any(|item| matches!(item, SelectItem::ExprWithAlias { .. }))
 }
 
 fn eval_projection_select<E: StorageEngine>(
@@ -3740,6 +4172,7 @@ fn eval_projection_select<E: StorageEngine>(
         };
         out_columns.push(expr_output_name(expr, alias)?);
     }
+    apply_statement_column_names(session, select, &mut out_columns);
     let window_cols = window::precompute(select, table_columns, &rows)?;
     let mut out_rows = Vec::with_capacity(rows.len());
     for (row_idx, row) in rows.iter().enumerate() {
@@ -3777,7 +4210,11 @@ fn eval_projected_expr(
 ) -> Result<String, ExecError> {
     if let Some((name, rhs)) = user_var_assign_parts(expr) {
         let val = eval_expr(row, table_columns, rhs, Some(session))?;
-        session.user_vars.insert(name, val.clone());
+        session
+            .user_vars
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(name, val.clone());
         return Ok(val);
     }
     if let Some(arg) = last_insert_id_expr_arg(expr) {
@@ -3882,7 +4319,10 @@ fn extract_limit(limit: Option<&Expr>) -> Result<Option<usize>, ExecError> {
             .parse::<usize>()
             .map(Some)
             .map_err(|_| ExecError::Message("invalid LIMIT value".into())),
-        other => Err(ExecError::Message(format!("unsupported LIMIT: {other:?}"))),
+        _ => Err(ExecError::Mysql {
+            code: 1210,
+            message: rusql_i18n::messages::sql_incorrect_execute_arguments(),
+        }),
     }
 }
 
@@ -3937,7 +4377,9 @@ fn try_index_ordered_scan<E: StorageEngine>(
     if ob.nulls_first.is_some() {
         return Ok(None);
     }
-    let col = expr_column_name(&ob.expr)?;
+    let Ok(col) = expr_column_name(&ob.expr) else {
+        return Ok(None);
+    };
     if !table_columns.iter().any(|c| c.eq_ignore_ascii_case(&col)) {
         return Ok(None);
     }
@@ -3947,6 +4389,24 @@ fn try_index_ordered_scan<E: StorageEngine>(
     engine
         .scan_index_ordered(table, &col, ascending, off, lim)
         .map_err(Into::into)
+}
+
+fn reject_union_order_table(order_by: Option<&OrderBy>) -> Result<(), ExecError> {
+    let Some(order_by) = order_by else {
+        return Ok(());
+    };
+    for ob in &order_by.exprs {
+        if let Expr::CompoundIdentifier(parts) = &ob.expr {
+            if parts.len() > 1 {
+                let table = parts[0].value.clone();
+                return Err(ExecError::Mysql {
+                    code: 1250,
+                    message: rusql_i18n::messages::sql_union_order_table(&table),
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 fn resolve_order_by(
@@ -3964,11 +4424,26 @@ fn resolve_order_by(
                 "NULLS FIRST/LAST in ORDER BY not supported".into(),
             ));
         }
-        let col = expr_column_name(&ob.expr)?;
-        let idx = columns
-            .iter()
-            .position(|c| c.eq_ignore_ascii_case(&col))
-            .ok_or_else(|| ExecError::Message(format!("unknown ORDER BY column '{col}'")))?;
+        if matches!(&ob.expr, Expr::Value(sqlparser::ast::Value::Null)) {
+            continue;
+        }
+        let idx = if let Expr::Value(sqlparser::ast::Value::Number(n, _)) = &ob.expr {
+            let ordinal: usize = n
+                .parse()
+                .map_err(|_| ExecError::Message(format!("unknown ORDER BY column '{n}'")))?;
+            if ordinal == 0 || ordinal > columns.len() {
+                return Err(ExecError::Message(format!(
+                    "unknown ORDER BY column '{ordinal}'"
+                )));
+            }
+            ordinal - 1
+        } else {
+            let col = expr_column_name(&ob.expr)?;
+            columns
+                .iter()
+                .position(|c| c.eq_ignore_ascii_case(&col))
+                .ok_or_else(|| ExecError::Message(format!("unknown ORDER BY column '{col}'")))?
+        };
         keys.push(SortKey {
             col_idx: idx,
             ascending: ob.asc.unwrap_or(true),
@@ -4091,9 +4566,29 @@ fn finish_information_schema_select(
             if where_filter::filter_contains_fulltext(&filter) {
                 return Err(fulltext::missing_index());
             }
-            filter_rows(rows, &columns, &filter, &[])?
+            crate::where_filter::filter_rows_with_session(
+                rows,
+                &columns,
+                &filter,
+                &[],
+                Some(session),
+            )?
         }
     };
+    if select_has_group_by(select) || select_has_aggregate(select) {
+        let (columns, rows) = if select_has_group_by(select) {
+            execute_group_by(select, &columns, rows)?
+        } else {
+            execute_scalar_aggregate(select, &columns, rows)?
+        };
+        return finish_rows_query(
+            session,
+            QueryResult::Rows { columns, rows },
+            order_by,
+            offset,
+            limit,
+        );
+    }
     // SQLTools orders the database list by `schema_name <> '<db>', schema_name`
     // before the select list replaces those names with aliases and literals.
     // A name that is an output column, including an alias, stays on the later sort.
@@ -5151,6 +5646,34 @@ mod tests {
     }
 
     #[test]
+    fn insert_double_quoted_string_and_default() {
+        let mut session = Session::new(1, "root");
+        let mut exec = heap_executor();
+        exec_sql(
+            &mut exec,
+            &mut session,
+            "CREATE TABLE t (id INT PRIMARY KEY, name CHAR(8))",
+        );
+        exec_sql(&mut exec, &mut session, "INSERT INTO t VALUES (1, \"ab\")");
+        exec_sql(
+            &mut exec,
+            &mut session,
+            "CREATE TABLE d (id INT NOT NULL AUTO_INCREMENT PRIMARY KEY, name CHAR(8) DEFAULT 'z')",
+        );
+        exec_sql(
+            &mut exec,
+            &mut session,
+            "INSERT INTO d VALUES (default, default)",
+        );
+        let select = plan(&session, parse("SELECT name FROM t").unwrap());
+        let results = exec.execute(&mut session, &select, None).unwrap();
+        match &results[0] {
+            QueryResult::Rows { rows, .. } => assert_eq!(rows[0][0], "ab"),
+            other => panic!("expected rows, got {other:?}"),
+        }
+    }
+
+    #[test]
     fn insert_set_matches_column_list_insert() {
         let mut session = Session::new(1, "root");
         let mut exec = heap_executor();
@@ -5283,6 +5806,29 @@ mod tests {
                 assert_eq!(rows, &vec![vec!["1".to_string(), "new".to_string()]]);
             }
             _ => panic!("expected rows"),
+        }
+    }
+
+    #[test]
+    fn from_less_select_returns_each_literal() {
+        let mut session = Session::new(1, "root");
+        let mut exec = heap_executor();
+        let plans = plan(&session, parse("SELECT 1, 2").unwrap());
+        let results = exec.execute(&mut session, &plans, None).unwrap();
+        match &results[0] {
+            QueryResult::Rows { columns, rows } => {
+                assert_eq!(columns, &vec!["1".to_string(), "2".to_string()]);
+                assert_eq!(rows, &vec![vec!["1".to_string(), "2".to_string()]]);
+            }
+            other => panic!("expected literal row, got {other:?}"),
+        }
+        let plans = plan(&session, parse("SELECT -2147483648").unwrap());
+        let results = exec.execute(&mut session, &plans, None).unwrap();
+        match &results[0] {
+            QueryResult::Rows { rows, .. } => {
+                assert_eq!(rows, &vec![vec!["-2147483648".to_string()]]);
+            }
+            other => panic!("expected unary minus, got {other:?}"),
         }
     }
 
@@ -8254,6 +8800,7 @@ mod tests {
                         "rusql".to_string(),
                         "t".to_string(),
                         "BASE TABLE".to_string(),
+                        rusql_core::DISPLAY_EMPTY.to_string(),
                     ]]
                 );
             }
@@ -8273,6 +8820,7 @@ mod tests {
                 assert_eq!(rows[0][8], "");
                 assert_eq!(rows[0][9], "");
                 assert_eq!(rows[0][10], "");
+                assert_eq!(rows[0][11], rusql_core::DISPLAY_EMPTY);
             }
             _ => panic!("expected rows"),
         }
@@ -10015,15 +10563,14 @@ ORDER BY
         assert_eq!(columns, vec!["name".to_string()]);
         assert_eq!(rows, vec![vec![String::new()], vec!["ada".to_string()]]);
 
-        let quoted = plan(
-            &session,
-            parse("SELECT 'name' FROM `appdb`.`users`").unwrap(),
+        let (_, literal_rows) = query_rows(
+            &mut exec,
+            &mut session,
+            "SELECT 'name' FROM `appdb`.`users`",
         );
-        let err = exec.execute(&mut session, &quoted, None).unwrap_err();
-        let message = err.to_string();
-        assert!(
-            message.contains("SingleQuotedString"),
-            "a single-quoted string must not be a column, got {message}"
+        assert_eq!(
+            literal_rows,
+            vec![vec!["name".to_string()], vec!["name".to_string()]]
         );
 
         let (star_columns, _) = query_rows(
@@ -10041,6 +10588,8 @@ ORDER BY
                 "COLUMN_NAME".to_string(),
                 "NON_UNIQUE".to_string(),
                 "INDEX_TYPE".to_string(),
+                "COMMENT".to_string(),
+                "INDEX_COMMENT".to_string(),
             ]
         );
 
@@ -11424,6 +11973,7 @@ ORDER BY
     }
 
     fn exec_sql(exec: &mut Executor<HeapEngine>, session: &mut Session, sql: &str) {
+        session.statement_sql = sql.to_string();
         let plans = plan(session, parse(sql).unwrap());
         exec.execute(session, &plans, None).unwrap();
     }
@@ -11433,6 +11983,7 @@ ORDER BY
         session: &mut Session,
         sql: &str,
     ) -> ExecError {
+        session.statement_sql = sql.to_string();
         let plans = plan(session, parse(sql).unwrap());
         exec.execute(session, &plans, None).unwrap_err()
     }
@@ -11520,10 +12071,10 @@ ORDER BY
         ));
 
         exec_sql(&mut exec, &mut session, "PREPARE gap_stmt FROM 'SELECT 1'");
-        let msg = exec_sql_err(&mut exec, &mut session, "EXECUTE gap_stmt USING @a").to_string();
+        let err = exec_sql_err(&mut exec, &mut session, "EXECUTE gap_stmt USING @a");
         assert!(
-            msg.to_ascii_lowercase().contains("using"),
-            "USING should be rejected, got {msg}"
+            matches!(err, ExecError::Mysql { code: 1210, .. }),
+            "USING with the wrong argument count must be errno 1210, got {err:?}"
         );
 
         let bad_prepare = parse("PREPARE gap_bad FROM 'NOT A STATEMENT'");

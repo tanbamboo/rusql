@@ -15,16 +15,19 @@ enum AggFn {
     /// `COUNT(NULL)`: the argument is never a row value.
     CountNone,
     CountCol(String),
-    Sum(String),
-    Min(String),
-    Max(String),
-    Avg(String),
+    CountExpr(Expr),
+    Sum(Expr),
+    Min(Expr),
+    Max(Expr),
+    Avg(Expr),
 }
 
 #[derive(Debug, Clone)]
 enum ProjItem {
     GroupCol { col: String, alias: Option<String> },
     Aggregate { func: AggFn, alias: Option<String> },
+    Literal { value: String, name: String },
+    Computed { expr: Expr, alias: Option<String> },
 }
 
 pub fn select_has_group_by(select: &Select) -> bool {
@@ -47,17 +50,22 @@ pub fn execute_group_by(
         _ => return Err(ExecError::Message("GROUP BY required".into())),
     };
 
-    let group_indices: Vec<usize> = group_exprs
-        .iter()
-        .map(|e| column_index(table_columns, &expr_column_name(e)?))
-        .collect::<Result<_, _>>()?;
+    for expr in &group_exprs {
+        if matches!(expr, Expr::Function(func) if parse_agg_fn(&Expr::Function(func.clone()))?.is_some())
+        {
+            return Err(ExecError::Mysql {
+                code: 1111,
+                message: rusql_i18n::messages::sql_invalid_group_function(),
+            });
+        }
+    }
 
     let proj = parse_projection(select, table_columns, &group_exprs)?;
     validate_only_full_group_by(&proj, &group_exprs)?;
 
     let mut groups: HashMap<String, Vec<Row>> = HashMap::new();
     for row in rows.drain(..) {
-        let key = group_key(&row, &group_indices);
+        let key = group_key_exprs(&row, table_columns, &group_exprs)?;
         groups.entry(key).or_default().push(row);
     }
 
@@ -68,6 +76,8 @@ pub fn execute_group_by(
             ProjItem::Aggregate { func, alias } => {
                 alias.clone().unwrap_or_else(|| agg_display_name(func))
             }
+            ProjItem::Literal { name, .. } => name.clone(),
+            ProjItem::Computed { expr, alias } => alias.clone().unwrap_or_else(|| expr.to_string()),
         })
         .collect();
 
@@ -88,6 +98,16 @@ pub fn execute_group_by(
                 }
                 ProjItem::Aggregate { func, .. } => {
                     out_row.push(compute_agg(func, &group_rows, table_columns)?);
+                }
+                ProjItem::Literal { value, .. } => out_row.push(value.clone()),
+                ProjItem::Computed { expr, .. } => {
+                    let rewritten = replace_aggregates(expr, table_columns, &group_rows)?;
+                    out_row.push(crate::expr::eval_expr(
+                        &group_rows[0],
+                        table_columns,
+                        &rewritten,
+                        None,
+                    )?);
                 }
             }
         }
@@ -127,15 +147,27 @@ fn parse_projection(
         };
         if let Some(func) = parse_agg_fn(expr)? {
             items.push(ProjItem::Aggregate { func, alias });
+        } else if let Some(value) = literal_select_value(expr) {
+            let name = alias.unwrap_or_else(|| match expr {
+                Expr::Value(sqlparser::ast::Value::Null) => "NULL".into(),
+                other => other.to_string(),
+            });
+            items.push(ProjItem::Literal { value, name });
+        } else if expr_contains_aggregate(expr) || expr_column_name(expr).is_err() {
+            items.push(ProjItem::Computed {
+                expr: expr.clone(),
+                alias,
+            });
         } else {
             let col = expr_column_name(expr)?;
             if !group_exprs
                 .iter()
                 .any(|g| expr_column_name(g).ok().as_deref() == Some(&col))
             {
-                return Err(ExecError::Message(format!(
-                    "column '{col}' must appear in GROUP BY clause"
-                )));
+                return Err(ExecError::Mysql {
+                    code: 1055,
+                    message: rusql_i18n::messages::sql_not_in_group_by(&col),
+                });
             }
             let _ = column_index(table_columns, &col)?;
             items.push(ProjItem::GroupCol { col, alias });
@@ -147,15 +179,33 @@ fn parse_projection(
 fn validate_only_full_group_by(proj: &[ProjItem], group_exprs: &[Expr]) -> Result<(), ExecError> {
     let group_names: Vec<String> = group_exprs
         .iter()
-        .map(expr_column_name)
-        .collect::<Result<_, _>>()?;
+        .filter_map(|expr| expr_column_name(expr).ok())
+        .collect();
+    let group_sql: Vec<String> = group_exprs.iter().map(|expr| expr.to_string()).collect();
     for item in proj {
-        if let ProjItem::GroupCol { col, .. } = item {
-            if !group_names.iter().any(|g| g.eq_ignore_ascii_case(col)) {
-                return Err(ExecError::Message(format!(
-                    "column '{col}' must appear in GROUP BY clause"
-                )));
+        match item {
+            ProjItem::GroupCol { col, .. } => {
+                if !group_names.iter().any(|g| g.eq_ignore_ascii_case(col)) {
+                    return Err(ExecError::Mysql {
+                        code: 1055,
+                        message: rusql_i18n::messages::sql_not_in_group_by(col),
+                    });
+                }
             }
+            ProjItem::Computed { expr, .. } if !expr_contains_aggregate(expr) => {
+                let sql = expr.to_string();
+                let grouped = group_sql.iter().any(|g| g.eq_ignore_ascii_case(&sql))
+                    || expr_column_name(expr).ok().is_some_and(|col| {
+                        group_names.iter().any(|g| g.eq_ignore_ascii_case(&col))
+                    });
+                if !grouped {
+                    return Err(ExecError::Mysql {
+                        code: 1055,
+                        message: rusql_i18n::messages::sql_not_in_group_by(&sql),
+                    });
+                }
+            }
+            _ => {}
         }
     }
     Ok(())
@@ -176,7 +226,10 @@ fn parse_agg_fn(expr: &Expr) -> Result<Option<AggFn>, ExecError> {
                     Some(true) => AggFn::CountStar,
                     // `COUNT(NULL)` is always zero.
                     Some(false) => AggFn::CountNone,
-                    None => AggFn::CountCol(expr_column_name(&inner)?),
+                    None => match expr_column_name(&inner) {
+                        Ok(col) => AggFn::CountCol(col),
+                        Err(_) => AggFn::CountExpr(inner),
+                    },
                 },
                 other => {
                     return Err(ExecError::Message(format!(
@@ -185,21 +238,11 @@ fn parse_agg_fn(expr: &Expr) -> Result<Option<AggFn>, ExecError> {
                 }
             }))
         }
-        "SUM" => Ok(Some(AggFn::Sum(expr_column_name(&function_arg_expr(
-            func,
-        )?)?))),
-        "MIN" => Ok(Some(AggFn::Min(expr_column_name(&function_arg_expr(
-            func,
-        )?)?))),
-        "MAX" => Ok(Some(AggFn::Max(expr_column_name(&function_arg_expr(
-            func,
-        )?)?))),
-        "AVG" => Ok(Some(AggFn::Avg(expr_column_name(&function_arg_expr(
-            func,
-        )?)?))),
-        other => Err(ExecError::Message(format!(
-            "unsupported aggregate function: {other}"
-        ))),
+        "SUM" => Ok(Some(AggFn::Sum(function_arg_expr(func)?))),
+        "MIN" => Ok(Some(AggFn::Min(function_arg_expr(func)?))),
+        "MAX" => Ok(Some(AggFn::Max(function_arg_expr(func)?))),
+        "AVG" => Ok(Some(AggFn::Avg(function_arg_expr(func)?))),
+        _ => Ok(None),
     }
 }
 
@@ -245,17 +288,26 @@ fn compute_agg(func: &AggFn, rows: &[Row], table_columns: &[String]) -> Result<S
             let n = rows.iter().filter(|r| !r[idx].is_empty()).count();
             Ok(n.to_string())
         }
-        AggFn::Sum(col) => {
-            let idx = column_index(table_columns, col)?;
+        AggFn::CountExpr(expr) => {
+            let mut n = 0usize;
+            for value in agg_values(rows, table_columns, expr)? {
+                if !value.is_empty() {
+                    n += 1;
+                }
+            }
+            Ok(n.to_string())
+        }
+        AggFn::Sum(expr) => {
             let mut sum = 0.0f64;
             let mut scale = 0u32;
             let mut any = false;
-            for r in rows {
-                if !r[idx].is_empty() {
-                    sum += r[idx]
+            for value in agg_values(rows, table_columns, expr)? {
+                if !value.is_empty() {
+                    let text = agg_text(&value);
+                    sum += text
                         .parse::<f64>()
-                        .map_err(|_| ExecError::Message(format!("SUM on non-numeric '{col}'")))?;
-                    scale = scale.max(decimal_scale(&r[idx]));
+                        .map_err(|_| ExecError::Message(format!("SUM on non-numeric '{text}'")))?;
+                    scale = scale.max(decimal_scale(text));
                     any = true;
                 }
             }
@@ -265,17 +317,17 @@ fn compute_agg(func: &AggFn, rows: &[Row], table_columns: &[String]) -> Result<S
                 sql_null()
             })
         }
-        AggFn::Min(col) => extremum(rows, table_columns, col, true),
-        AggFn::Max(col) => extremum(rows, table_columns, col, false),
-        AggFn::Avg(col) => {
-            let idx = column_index(table_columns, col)?;
+        AggFn::Min(expr) => extremum(rows, table_columns, expr, true),
+        AggFn::Max(expr) => extremum(rows, table_columns, expr, false),
+        AggFn::Avg(expr) => {
             let mut sum = 0.0f64;
             let mut n = 0u64;
-            for r in rows {
-                if !r[idx].is_empty() {
-                    sum += r[idx]
+            for value in agg_values(rows, table_columns, expr)? {
+                if !value.is_empty() {
+                    let text = agg_text(&value);
+                    sum += text
                         .parse::<f64>()
-                        .map_err(|_| ExecError::Message(format!("AVG on non-numeric '{col}'")))?;
+                        .map_err(|_| ExecError::Message(format!("AVG on non-numeric '{text}'")))?;
                     n += 1;
                 }
             }
@@ -288,23 +340,47 @@ fn compute_agg(func: &AggFn, rows: &[Row], table_columns: &[String]) -> Result<S
     }
 }
 
+fn agg_text(value: &str) -> &str {
+    if value == rusql_core::DISPLAY_EMPTY {
+        ""
+    } else {
+        value
+    }
+}
+
+fn agg_values(
+    rows: &[Row],
+    table_columns: &[String],
+    expr: &Expr,
+) -> Result<Vec<String>, ExecError> {
+    if let Ok(col) = expr_column_name(expr) {
+        let idx = column_index(table_columns, &col)?;
+        return Ok(rows
+            .iter()
+            .map(|row| row.get(idx).cloned().unwrap_or_default())
+            .collect());
+    }
+    rows.iter()
+        .map(|row| crate::expr::eval_expr(row, table_columns, expr, None))
+        .collect()
+}
+
 fn extremum(
     rows: &[Row],
     table_columns: &[String],
-    col: &str,
+    expr: &Expr,
     min: bool,
 ) -> Result<String, ExecError> {
-    let idx = column_index(table_columns, col)?;
     let mut best: Option<String> = None;
-    for r in rows {
-        if r[idx].is_empty() {
+    for value in agg_values(rows, table_columns, expr)? {
+        if value.is_empty() {
             continue;
         }
         best = Some(match &best {
-            None => r[idx].clone(),
+            None => value,
             Some(cur) => {
-                if compare_extremum(&r[idx], cur, min) {
-                    r[idx].clone()
+                if compare_extremum(&value, cur, min) {
+                    value
                 } else {
                     cur.clone()
                 }
@@ -350,11 +426,23 @@ pub fn select_has_aggregate(select: &Select) -> bool {
             SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } => expr,
             _ => return false,
         };
-        let Expr::Function(func) = expr else {
-            return false;
-        };
-        func.over.is_none() && matches!(parse_agg_fn(expr), Ok(Some(_)))
+        expr_contains_aggregate(expr)
     })
+}
+
+fn expr_contains_aggregate(expr: &Expr) -> bool {
+    match expr {
+        Expr::Function(func)
+            if func.over.is_none() && matches!(parse_agg_fn(expr), Ok(Some(_))) =>
+        {
+            true
+        }
+        Expr::BinaryOp { left, right, .. } => {
+            expr_contains_aggregate(left) || expr_contains_aggregate(right)
+        }
+        Expr::Nested(inner) | Expr::UnaryOp { expr: inner, .. } => expr_contains_aggregate(inner),
+        _ => false,
+    }
 }
 
 /// One aggregate row for `SELECT COUNT(*)` / `SUM` without `GROUP BY`.
@@ -364,6 +452,14 @@ pub fn execute_scalar_aggregate(
     table_columns: &[String],
     rows: Vec<Row>,
 ) -> Result<(Vec<String>, Vec<Row>), ExecError> {
+    if select.projection.iter().any(|item| match item {
+        SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } => {
+            expr_contains_aggregate(expr) && parse_agg_fn(expr).ok().flatten().is_none()
+        }
+        _ => false,
+    }) {
+        return execute_aggregate_expressions(select, table_columns, &rows);
+    }
     let proj = parse_projection(select, table_columns, &[])?;
     let out_columns: Vec<String> = proj
         .iter()
@@ -372,6 +468,8 @@ pub fn execute_scalar_aggregate(
                 alias.clone().unwrap_or_else(|| agg_display_name(func))
             }
             ProjItem::GroupCol { col, .. } => col.clone(),
+            ProjItem::Literal { name, .. } => name.clone(),
+            ProjItem::Computed { expr, alias } => alias.clone().unwrap_or_else(|| expr.to_string()),
         })
         .collect();
     let mut out_row = Vec::with_capacity(proj.len());
@@ -379,6 +477,17 @@ pub fn execute_scalar_aggregate(
         match item {
             ProjItem::Aggregate { func, .. } => {
                 out_row.push(compute_agg(func, &rows, table_columns)?);
+            }
+            ProjItem::Literal { value, .. } => out_row.push(value.clone()),
+            ProjItem::Computed { expr, .. } => {
+                let rewritten = replace_aggregates(expr, table_columns, &rows)?;
+                let sample = rows.first().cloned().unwrap_or_default();
+                out_row.push(crate::expr::eval_expr(
+                    &sample,
+                    table_columns,
+                    &rewritten,
+                    None,
+                )?);
             }
             ProjItem::GroupCol { .. } => {
                 return Err(ExecError::Message(
@@ -422,12 +531,21 @@ fn format_avg(v: f64) -> String {
     format!("{:.4}", v)
 }
 
-fn group_key(row: &Row, indices: &[usize]) -> String {
-    indices
-        .iter()
-        .map(|i| row[*i].as_str())
-        .collect::<Vec<_>>()
-        .join("\x1f")
+fn group_key_exprs(
+    row: &Row,
+    table_columns: &[String],
+    exprs: &[Expr],
+) -> Result<String, ExecError> {
+    let mut parts = Vec::with_capacity(exprs.len());
+    for expr in exprs {
+        if let Ok(name) = expr_column_name(expr) {
+            let idx = column_index(table_columns, &name)?;
+            parts.push(row.get(idx).cloned().unwrap_or_default());
+        } else {
+            parts.push(crate::expr::eval_expr(row, table_columns, expr, None)?);
+        }
+    }
+    Ok(parts.join("\x1f"))
 }
 
 fn column_index(columns: &[String], name: &str) -> Result<usize, ExecError> {
@@ -447,6 +565,70 @@ fn count_literal(expr: &Expr) -> Option<bool> {
         | Expr::Value(sqlparser::ast::Value::HexStringLiteral(_))
         | Expr::Value(sqlparser::ast::Value::NationalStringLiteral(_)) => Some(true),
         Expr::Nested(inner) => count_literal(inner),
+        _ => None,
+    }
+}
+
+fn execute_aggregate_expressions(
+    select: &Select,
+    table_columns: &[String],
+    rows: &[Row],
+) -> Result<(Vec<String>, Vec<Row>), ExecError> {
+    let mut out_columns = Vec::new();
+    let mut out_row = Vec::new();
+    for item in &select.projection {
+        let (expr, alias) = match item {
+            SelectItem::UnnamedExpr(expr) => (expr, None),
+            SelectItem::ExprWithAlias { expr, alias } => (expr, Some(alias.value.clone())),
+            other => {
+                return Err(ExecError::Message(format!(
+                    "unsupported SELECT item: {other:?}"
+                )))
+            }
+        };
+        let rewritten = replace_aggregates(expr, table_columns, rows)?;
+        let empty_row: Vec<String> = Vec::new();
+        let empty_cols: Vec<String> = Vec::new();
+        let value = crate::expr::eval_expr(&empty_row, &empty_cols, &rewritten, None)?;
+        out_columns.push(alias.unwrap_or_else(|| expr.to_string()));
+        out_row.push(value);
+    }
+    Ok((out_columns, vec![out_row]))
+}
+
+fn replace_aggregates(
+    expr: &Expr,
+    table_columns: &[String],
+    rows: &[Row],
+) -> Result<Expr, ExecError> {
+    if let Some(func) = parse_agg_fn(expr)? {
+        let value = compute_agg(&func, rows, table_columns)?;
+        return Ok(Expr::Value(sqlparser::ast::Value::SingleQuotedString(
+            value,
+        )));
+    }
+    match expr {
+        Expr::BinaryOp { left, op, right } => Ok(Expr::BinaryOp {
+            left: Box::new(replace_aggregates(left, table_columns, rows)?),
+            op: op.clone(),
+            right: Box::new(replace_aggregates(right, table_columns, rows)?),
+        }),
+        Expr::Nested(inner) => Ok(Expr::Nested(Box::new(replace_aggregates(
+            inner,
+            table_columns,
+            rows,
+        )?))),
+        other => Ok(other.clone()),
+    }
+}
+
+fn literal_select_value(expr: &Expr) -> Option<String> {
+    match expr {
+        Expr::Value(sqlparser::ast::Value::Null) => Some(String::new()),
+        Expr::Value(sqlparser::ast::Value::Number(n, _)) => Some(n.clone()),
+        Expr::Value(sqlparser::ast::Value::SingleQuotedString(s))
+        | Expr::Value(sqlparser::ast::Value::DoubleQuotedString(s)) => Some(s.clone()),
+        Expr::Nested(inner) => literal_select_value(inner),
         _ => None,
     }
 }
@@ -476,14 +658,22 @@ fn agg_display_name(func: &AggFn) -> String {
         AggFn::CountStar => "COUNT(*)".into(),
         AggFn::CountNone => "COUNT(NULL)".into(),
         AggFn::CountCol(c) => format!("COUNT({c})"),
-        AggFn::Sum(c) => format!("SUM({c})"),
-        AggFn::Min(c) => format!("MIN({c})"),
-        AggFn::Max(c) => format!("MAX({c})"),
-        AggFn::Avg(c) => format!("AVG({c})"),
+        AggFn::CountExpr(expr) => format!("COUNT({expr})"),
+        AggFn::Sum(expr) => format!("SUM({expr})"),
+        AggFn::Min(expr) => format!("MIN({expr})"),
+        AggFn::Max(expr) => format!("MAX({expr})"),
+        AggFn::Avg(expr) => format!("AVG({expr})"),
     }
 }
 
 fn parse_having(expr: &Expr, output_columns: &[String]) -> Result<WhereFilter, ExecError> {
+    let rewritten;
+    let expr = if crate::where_filter::high_not_precedence() {
+        rewritten = crate::where_filter::rewrite_high_not_precedence(expr);
+        &rewritten
+    } else {
+        expr
+    };
     parse_having_or(expr, output_columns)
 }
 

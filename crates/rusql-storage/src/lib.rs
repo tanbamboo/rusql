@@ -1484,6 +1484,7 @@ mod tests {
                 invisible: false,
                 functional_key: None,
                 fulltext: false,
+                comment: String::new(),
             })
             .unwrap();
         let rows = engine
@@ -1525,6 +1526,7 @@ mod tests {
                 invisible: false,
                 functional_key: None,
                 fulltext: false,
+                comment: String::new(),
             })
             .unwrap();
         let rows = engine.scan_eq("t", "id", "2").unwrap().unwrap();
@@ -1614,6 +1616,7 @@ mod tests {
                 invisible: false,
                 functional_key: None,
                 fulltext: false,
+                comment: String::new(),
             })
             .unwrap();
         let rows = engine
@@ -1650,6 +1653,7 @@ mod tests {
                         virtual_generated: None,
                         default: None,
                         invisible: false,
+                        comment: None,
                     },
                     ColumnDef::new("k", "INT"),
                     ColumnDef::new("name", "VARCHAR(32)"),
@@ -1674,6 +1678,7 @@ mod tests {
                 invisible: false,
                 functional_key: None,
                 fulltext: false,
+                comment: String::new(),
             })
             .unwrap();
         let n = engine
@@ -1717,6 +1722,7 @@ mod tests {
                 invisible: false,
                 functional_key: Some("n + 1".into()),
                 fulltext: false,
+                comment: String::new(),
             })
             .unwrap();
         engine.insert("t", vec!["1".into(), "1".into()]).unwrap();
