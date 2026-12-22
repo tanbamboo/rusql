@@ -11,6 +11,12 @@ use rusql_sql::{
 use rusql_storage::{Row, StorageEngine};
 use std::collections::HashMap;
 
+fn bind_function_schema(schema: &mut String, session: &Session) {
+    if schema.eq_ignore_ascii_case(rusql_core::DEFAULT_SCHEMA) {
+        *schema = session.database.clone();
+    }
+}
+
 pub fn apply_before_insert_triggers(
     session: &Session,
     _table: &str,
@@ -837,7 +843,11 @@ fn assign_local_or_param_out(
         match parameter_mode(param) {
             "OUT" | "INOUT" => {
                 if let Some(uv) = user_var_key_from_call_arg(arg) {
-                    session.user_vars.insert(uv, value);
+                    session
+                        .user_vars
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .insert(uv, value);
                 }
                 return Ok(());
             }
@@ -1222,7 +1232,11 @@ fn prepare_call_arguments(
                 }
                 if param.mode.eq_ignore_ascii_case("OUT") {
                     if let Some(key) = user_var_key_from_call_arg(arg) {
-                        session.user_vars.insert(key, String::new());
+                        session
+                            .user_vars
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                            .insert(key, String::new());
                     }
                 }
                 subst.push(arg.trim().to_string());
@@ -1369,7 +1383,8 @@ pub fn execute_stored_program<E: StorageEngine>(
             session.catalog.create_procedure(meta);
             Ok(QueryResult::Ok { rows_affected: 0 })
         }
-        StoredProgramStmt::CreateFunction(meta) => {
+        StoredProgramStmt::CreateFunction(mut meta) => {
+            bind_function_schema(&mut meta.schema, session);
             store
                 .create_function(meta.clone())
                 .map_err(ExecError::Message)?;
@@ -1389,17 +1404,23 @@ pub fn execute_stored_program<E: StorageEngine>(
             Err(e) => Err(ExecError::Message(e)),
         },
         StoredProgramStmt::DropFunction {
-            schema,
+            mut schema,
             name,
             if_exists,
-        } => match store.drop_function(&schema, &name) {
-            Ok(()) => {
-                session.catalog.drop_function(&schema, &name);
-                Ok(QueryResult::Ok { rows_affected: 0 })
+        } => {
+            bind_function_schema(&mut schema, session);
+            match store.drop_function(&schema, &name) {
+                Ok(()) => {
+                    session.catalog.drop_function(&schema, &name);
+                    Ok(QueryResult::Ok { rows_affected: 0 })
+                }
+                Err(_) if if_exists => Ok(QueryResult::Ok { rows_affected: 0 }),
+                Err(_) => Err(ExecError::Mysql {
+                    code: 1305,
+                    message: rusql_i18n::messages::function_not_found(&format!("{schema}.{name}")),
+                }),
             }
-            Err(_) if if_exists => Ok(QueryResult::Ok { rows_affected: 0 }),
-            Err(e) => Err(ExecError::Message(e)),
-        },
+        }
         StoredProgramStmt::CreateTrigger(meta) => {
             store
                 .create_trigger(meta.clone())
@@ -1553,7 +1574,15 @@ pub fn execute_stored_program<E: StorageEngine>(
             let proc = store
                 .get_procedure(&schema, &name)
                 .ok_or_else(|| {
-                    ExecError::Message(rusql_i18n::messages::procedure_not_found(&name))
+                    let qualified = if schema.is_empty() {
+                        name.clone()
+                    } else {
+                        format!("{schema}.{name}")
+                    };
+                    ExecError::Mysql {
+                        code: 1305,
+                        message: rusql_i18n::messages::call_no_such_procedure(&qualified),
+                    }
                 })?
                 .clone();
             if proc.parameters.len() != args.len() {
@@ -1604,7 +1633,7 @@ pub fn execute_stored_program<E: StorageEngine>(
 
 /// UTC `YYYY-MM-DD HH:MM:SS` used to decide whether an `AT` event is due (M104).
 pub fn utc_now_stamp() -> String {
-    crate::expr::now_string()
+    crate::expr::now_string(None)
 }
 
 fn event_is_due(meta: &rusql_core::EventMeta, now: &str) -> bool {
@@ -2100,7 +2129,11 @@ mod tests {
         };
         assert_eq!(rows, vec![vec!["2".to_string()]]);
 
-        session.user_vars.insert("n".into(), "99".into());
+        session
+            .user_vars
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert("n".into(), "99".into());
         let create2 = try_parse_stored_program(
             "CREATE PROCEDURE gap_uv() BEGIN DECLARE n INT DEFAULT 1; SELECT n, @n; END",
         )

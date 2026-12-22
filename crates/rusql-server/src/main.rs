@@ -224,8 +224,17 @@ fn fail_startup(
     err
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<()> {
+    // Nested scalar subqueries in mariadb-test recurse through the executor.
+    // The default worker stack overflows before MySQL's nesting limit.
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_stack_size(16 * 1024 * 1024)
+        .build()?
+        .block_on(async_main())
+}
+
+async fn async_main() -> anyhow::Result<()> {
     let args = Args::parse();
     if std::env::var("RUSQL_LOCALE").is_err() {
         rusql_i18n::set_locale(&args.locale);

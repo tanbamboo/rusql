@@ -10,12 +10,15 @@ use crate::SqlError;
 pub enum FlushStatement {
     /// Reload `{data_dir}/mysql.user.json` into the live privilege catalog.
     Privileges,
+    /// `FLUSH STATUS` succeeds and leaves status counters unchanged.
+    Status,
     /// Recognized MySQL `FLUSH` option that this slice does not run.
     Unsupported { option: String },
 }
 
 enum FlushOption {
     Privileges,
+    Status,
     Unsupported(String),
 }
 
@@ -48,13 +51,17 @@ fn parse_flush_body(rest: &str) -> Result<FlushStatement, SqlError> {
     }
     let mut unsupported = None;
     let mut saw_privileges = false;
+    let mut saw_status = false;
+    let mut option_count = 0;
     for part in rest.split(',') {
         let part = part.trim();
         if part.is_empty() {
             return Err(flush_syntax_error());
         }
+        option_count += 1;
         match classify_flush_option(part)? {
             FlushOption::Privileges => saw_privileges = true,
+            FlushOption::Status => saw_status = true,
             FlushOption::Unsupported(name) => {
                 if unsupported.is_none() {
                     unsupported = Some(name);
@@ -65,8 +72,14 @@ fn parse_flush_body(rest: &str) -> Result<FlushStatement, SqlError> {
     if let Some(option) = unsupported {
         return Ok(FlushStatement::Unsupported { option });
     }
-    if saw_privileges {
+    if saw_privileges && !saw_status {
         Ok(FlushStatement::Privileges)
+    } else if saw_status && !saw_privileges && option_count == 1 {
+        Ok(FlushStatement::Status)
+    } else if saw_status {
+        Ok(FlushStatement::Unsupported {
+            option: "STATUS".into(),
+        })
     } else {
         Err(flush_syntax_error())
     }
@@ -81,7 +94,8 @@ fn classify_flush_option(part: &str) -> Result<FlushOption, SqlError> {
         .join(" ");
     match key.as_str() {
         "PRIVILEGES" => Ok(FlushOption::Privileges),
-        "HOSTS" | "STATUS" | "LOGS" | "USER_RESOURCES" | "OPTIMIZER_COSTS" | "DES_KEY_FILE"
+        "STATUS" => Ok(FlushOption::Status),
+        "HOSTS" | "LOGS" | "USER_RESOURCES" | "OPTIMIZER_COSTS" | "DES_KEY_FILE"
         | "BINARY LOGS" | "ERROR LOGS" | "GENERAL LOGS" | "SLOW LOGS" | "ENGINE LOGS" => {
             Ok(FlushOption::Unsupported(key))
         }
@@ -154,7 +168,6 @@ mod tests {
             ("FLUSH TABLES t WITH READ LOCK", "TABLES"),
             ("FLUSH LOCAL TABLES", "TABLES"),
             ("FLUSH HOSTS", "HOSTS"),
-            ("FLUSH STATUS", "STATUS"),
             ("FLUSH LOGS", "LOGS"),
             ("FLUSH BINARY LOGS", "BINARY LOGS"),
             ("FLUSH RELAY LOGS FOR CHANNEL c", "RELAY LOGS"),
@@ -166,6 +179,14 @@ mod tests {
                 other => panic!("{sql}: {other:?}"),
             }
         }
+    }
+
+    #[test]
+    fn flush_status_is_accepted() {
+        assert!(matches!(
+            try_parse_flush("FLUSH STATUS").unwrap().unwrap(),
+            FlushStatement::Status
+        ));
     }
 
     #[test]

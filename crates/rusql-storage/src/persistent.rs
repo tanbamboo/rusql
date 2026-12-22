@@ -286,6 +286,7 @@ pub fn apply_wal_record(heap: &mut HeapEngine, record: WalRecord) -> Result<(), 
             table_stats: None,
             engine_name: None,
             temporary: false,
+            comment: None,
         }),
         WalRecord::SetAutoIncrement { table, next } => heap.set_auto_increment(&table, next),
         WalRecord::SetTableStats { table, stats } => heap.store_table_stats(&table, stats),
@@ -295,6 +296,7 @@ pub fn apply_wal_record(heap: &mut HeapEngine, record: WalRecord) -> Result<(), 
             table,
             columns,
             column,
+            comment,
         } => {
             if column.as_deref() == Some(crate::wal::FULLTEXT_INDEX_WAL_MARKER) {
                 return heap.create_index(IndexMeta {
@@ -304,6 +306,7 @@ pub fn apply_wal_record(heap: &mut HeapEngine, record: WalRecord) -> Result<(), 
                     invisible: false,
                     functional_key: None,
                     fulltext: true,
+                    comment,
                 });
             }
             if let Some(ref col) = column {
@@ -315,6 +318,7 @@ pub fn apply_wal_record(heap: &mut HeapEngine, record: WalRecord) -> Result<(), 
                         invisible: false,
                         functional_key: Some(expr.to_string()),
                         fulltext: false,
+                        comment,
                     });
                 }
             }
@@ -332,6 +336,7 @@ pub fn apply_wal_record(heap: &mut HeapEngine, record: WalRecord) -> Result<(), 
                 invisible: false,
                 functional_key: None,
                 fulltext: false,
+                comment,
             })
         }
         WalRecord::DropTable { name } => heap.drop_table(&name),
@@ -604,6 +609,15 @@ impl StorageEngine for PersistentEngine {
     ) -> Result<(), StorageError> {
         self.append_wal(&WalRecord::from_add_column(table, &column))?;
         self.heap.add_column(table, column)
+    }
+
+    fn move_column(
+        &mut self,
+        table: &str,
+        column: &str,
+        position: usize,
+    ) -> Result<(), StorageError> {
+        self.heap.move_column(table, column, position)
     }
 
     fn set_auto_increment(&mut self, table: &str, next: u64) -> Result<(), StorageError> {
@@ -880,6 +894,15 @@ impl StorageEngine for ReadOnlyEngine<'_> {
         Err(read_only_error())
     }
 
+    fn move_column(
+        &mut self,
+        _table: &str,
+        _column: &str,
+        _position: usize,
+    ) -> Result<(), StorageError> {
+        Err(read_only_error())
+    }
+
     fn set_auto_increment(&mut self, _table: &str, _next: u64) -> Result<(), StorageError> {
         Err(read_only_error())
     }
@@ -1116,6 +1139,7 @@ mod tests {
                 invisible: false,
                 functional_key: None,
                 fulltext: false,
+                comment: String::new(),
             })
             .unwrap();
         }
@@ -1217,6 +1241,7 @@ mod tests {
                         virtual_generated: None,
                         default: None,
                         invisible: false,
+                        comment: None,
                     },
                     ColumnDef::new("name", "VARCHAR(16)"),
                 ],

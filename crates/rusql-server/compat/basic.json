@@ -222,8 +222,8 @@
           "sql": "SELECT * FROM information_schema.tables",
           "expect": {
             "type": "rows",
-            "columns": ["TABLE_CATALOG", "TABLE_SCHEMA", "TABLE_NAME", "TABLE_TYPE"],
-            "rows": [["def", "rusql", "desc_t", "BASE TABLE"]]
+            "columns": ["TABLE_CATALOG", "TABLE_SCHEMA", "TABLE_NAME", "TABLE_TYPE", "TABLE_COMMENT"],
+            "rows": [["def", "rusql", "desc_t", "BASE TABLE", ""]]
           }
         },
         {
@@ -241,11 +241,12 @@
               "COLUMN_COLLATION",
               "COLUMN_DEFAULT",
               "EXTRA",
-              "COLUMN_KEY"
+              "COLUMN_KEY",
+              "COLUMN_COMMENT"
             ],
             "rows": [
-              ["rusql", "desc_t", "id", "1", "int", "int", "YES", "utf8mb4_unicode_ci", "", "", ""],
-              ["rusql", "desc_t", "label", "2", "varchar", "varchar(16)", "YES", "utf8mb4_unicode_ci", "", "", ""]
+              ["rusql", "desc_t", "id", "1", "int", "int", "YES", "utf8mb4_unicode_ci", "", "", "", ""],
+              ["rusql", "desc_t", "label", "2", "varchar", "varchar(16)", "YES", "utf8mb4_unicode_ci", "", "", "", ""]
             ]
           }
         },
@@ -517,10 +518,10 @@
           "sql": "SELECT * FROM information_schema.STATISTICS WHERE TABLE_NAME = 'stat_t' ORDER BY INDEX_NAME, COLUMN_NAME",
           "expect": {
             "type": "rows",
-            "columns": ["TABLE_SCHEMA", "TABLE_NAME", "INDEX_NAME", "SEQ_IN_INDEX", "COLUMN_NAME", "NON_UNIQUE", "INDEX_TYPE"],
+            "columns": ["TABLE_SCHEMA", "TABLE_NAME", "INDEX_NAME", "SEQ_IN_INDEX", "COLUMN_NAME", "NON_UNIQUE", "INDEX_TYPE", "COMMENT", "INDEX_COMMENT"],
             "rows": [
-              ["rusql", "stat_t", "idx_stat_name", "1", "name", "1", "BTREE"],
-              ["rusql", "stat_t", "PRIMARY", "1", "id", "0", "BTREE"]
+              ["rusql", "stat_t", "idx_stat_name", "1", "name", "1", "BTREE", "", ""],
+              ["rusql", "stat_t", "PRIMARY", "1", "id", "0", "BTREE", "", ""]
             ]
           }
         }

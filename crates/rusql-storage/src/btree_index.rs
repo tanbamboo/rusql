@@ -68,10 +68,16 @@ impl BTreeSecondaryIndex {
 
     /// First encoded key with more than one row id (unique-index validation).
     pub fn first_duplicate_key(&self) -> Option<String> {
-        self.tree
-            .iter()
-            .find(|(_, ids)| ids.len() > 1)
-            .map(|(k, _)| k.clone())
+        self.tree.iter().find_map(|(key, ids)| {
+            if ids.len() <= 1 {
+                return None;
+            }
+            // MySQL unique indexes allow any number of NULL keys.
+            if key.split('\u{001f}').any(|part| part.is_empty()) {
+                return None;
+            }
+            Some(key.clone())
+        })
     }
 }
 

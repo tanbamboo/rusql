@@ -1056,6 +1056,8 @@ where
 fn session_requests_semi_sync(session: &Session) -> bool {
     session
         .user_vars
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
         .get(RPL_SEMI_SYNC_SLAVE_VAR)
         .is_some_and(|value| semi_sync_slave_requested(value))
 }
@@ -1638,6 +1640,7 @@ where
         };
     }
 
+    session.statement_sql = sql.to_string();
     if let Some(stmt) = try_parse_stored_program(sql) {
         if reject_read_only_write(stream, engine, &session.user).await? {
             return Ok(());
@@ -1719,6 +1722,19 @@ where
         return Ok(());
     }
 
+    session.statement_sql = sql.to_string();
+    let sql_mode = session
+        .session_vars
+        .get("sql_mode")
+        .cloned()
+        .unwrap_or_else(|| {
+            "ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION".into()
+        });
+    rusql_sql::set_no_backslash_escapes(
+        sql_mode
+            .split(',')
+            .any(|mode| mode.trim().eq_ignore_ascii_case("NO_BACKSLASH_ESCAPES")),
+    );
     let statements = match parse_for_session(sql, &session.user, &session.host) {
         Ok(s) => s,
         Err(e) => {
@@ -1727,6 +1743,16 @@ where
             return Ok(());
         }
     };
+    if statements.is_empty() {
+        if sql_is_empty_query(sql) {
+            let err = err_packet(1065, &rusql_i18n::messages::sql_empty_query());
+            write_packets(stream, seq_start, &[err]).await?;
+            return Ok(());
+        }
+        let ok = ok_packet_for_client(0, session.last_insert_id, client_caps);
+        write_packets(stream, seq_start, &[ok]).await?;
+        return Ok(());
+    }
 
     let mut all_results = Vec::new();
     for stmt in statements {
@@ -2252,6 +2278,10 @@ where
     Ok(())
 }
 
+fn sql_is_empty_query(sql: &str) -> bool {
+    sql.chars().all(|ch| ch.is_whitespace() || ch == ';')
+}
+
 fn unix_now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -2389,6 +2419,11 @@ where
                 &rusql_i18n::messages::sql_flush_not_supported(&option),
             )
             .await
+        }
+        FlushStatement::Status => {
+            let ok = ok_packet_for_client(0, session.last_insert_id, client_caps);
+            write_packets(stream, seq_start, &[ok]).await?;
+            Ok(())
         }
         FlushStatement::Privileges => {
             let result = {
@@ -2710,6 +2745,9 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let err = match error {
+        ExecError::Message(m) if m.to_ascii_lowercase().contains("unknown column") => {
+            err_packet(1054, &m)
+        }
         ExecError::Message(m) => err_packet(1105, &m),
         ExecError::Mysql { code, message } => err_packet(code, &message),
         ExecError::SpSignal {
@@ -2717,6 +2755,9 @@ where
             sqlstate,
             message,
         } => err_packet_with_sqlstate(code, &sqlstate, &message),
+        ExecError::Storage(e) if e.to_string().contains("Duplicate entry") => {
+            err_packet(1062, &e.to_string())
+        }
         ExecError::Storage(e) => err_packet(1146, &e.to_string()),
     };
     write_packets(stream, 1, &[err]).await?;
@@ -2918,16 +2959,15 @@ mod auth_tests {
         live.quit().await;
 
         let mut admin = server.connect().await;
-        for sql in [
-            "FLUSH TABLES",
-            "FLUSH TABLES WITH READ LOCK",
-            "FLUSH HOSTS",
-            "FLUSH STATUS",
-        ] {
+        for sql in ["FLUSH TABLES", "FLUSH TABLES WITH READ LOCK", "FLUSH HOSTS"] {
             match admin.query(sql).await {
                 QueryResponse::Err { code: 1235, .. } => {}
                 other => panic!("{sql}: {other:?}"),
             }
+        }
+        match admin.query("FLUSH STATUS").await {
+            QueryResponse::Ok { .. } => {}
+            other => panic!("FLUSH STATUS: {other:?}"),
         }
         match admin.query("FLUSH NOT_A_REAL_OPTION").await {
             QueryResponse::Err { code: 1064, .. } => {}
@@ -5847,8 +5887,8 @@ mod tests {
             "SELECT * FROM information_schema.INNODB_METRICS",
         ] {
             match client.query(sql).await {
-                QueryResponse::Err { code: 1146, .. } => {}
-                other => panic!("{sql} must be errno 1146, got {other:?}"),
+                QueryResponse::Err { code: 1109, .. } => {}
+                other => panic!("{sql} must be errno 1109, got {other:?}"),
             }
         }
 
@@ -8312,7 +8352,7 @@ mod tests {
             client
                 .query("SELECT * FROM information_schema.NO_SUCH_IS_TABLE")
                 .await,
-            QueryResponse::Err { code: 1146, .. }
+            QueryResponse::Err { code: 1109, .. }
         ));
 
         client.quit().await;
@@ -8519,7 +8559,7 @@ mod tests {
             client
                 .query("SELECT * FROM information_schema.NO_SUCH_IS_TABLE")
                 .await,
-            QueryResponse::Err { code: 1146, .. }
+            QueryResponse::Err { code: 1109, .. }
         ));
 
         client.quit().await;

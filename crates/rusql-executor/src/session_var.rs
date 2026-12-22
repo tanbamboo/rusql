@@ -25,6 +25,9 @@ pub(crate) const VERSION_COMMENT: &str = "8.0.33-rusql";
 /// MySQL 8.0-like `sql_mode` stub. rusql does not enforce these modes.
 pub(crate) const SQL_MODE_STUB: &str = "ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION";
 
+/// MySQL 8.0.46 `@@optimizer_switch` default. rusql stores the string and does not change plans from it.
+pub(crate) const OPTIMIZER_SWITCH_STUB: &str = "index_merge=on,index_merge_union=on,index_merge_sort_union=on,index_merge_intersection=on,engine_condition_pushdown=on,index_condition_pushdown=on,mrr=on,mrr_cost_based=on,block_nested_loop=on,batched_key_access=off,materialization=on,semijoin=on,loosescan=on,firstmatch=on,duplicateweedout=on,subquery_materialization_cost_based=on,use_index_extensions=on,condition_fanout_filter=on,derived_merge=on,use_invisible_indexes=off,skip_scan=on,hash_join=on,subquery_to_derived=off,prefer_ordering_index=on,hypergraph_optimizer=off,derived_condition_pushdown=on";
+
 /// `@@collation_connection` stub (MySQL 8.0 default; rusql also supports `utf8mb4_unicode_ci`).
 pub(crate) const COLLATION_CONNECTION: &str = "utf8mb4_0900_ai_ci";
 
@@ -91,22 +94,29 @@ const SCOPES: &[&str] = &["session", "local", "global"];
 const STUB_NAMES: &[&str] = &[
     "auto_increment_increment",
     "autocommit",
+    "big_tables",
     "character_set_client",
     "character_set_connection",
     "character_set_results",
     "character_set_server",
     "collation_connection",
+    "connect_timeout",
     "event_scheduler",
     "general_log",
     "general_log_file",
     "gtid_executed",
     "innodb_lock_wait_timeout",
+    "join_buffer_size",
     "license",
     "log_error",
     "long_query_time",
     "max_allowed_packet",
+    "optimizer_search_depth",
+    "optimizer_switch",
     "slow_query_log",
     "slow_query_log_file",
+    "sort_buffer_size",
+    "sql_buffer_result",
     "sql_mode",
     "system_time_zone",
     "time_zone",
@@ -267,14 +277,17 @@ fn user_var_name(expr: &Expr) -> Option<String> {
 }
 
 /// Evaluates `@foo`. Unset variables yield an empty cell (NULL).
-pub(crate) fn eval_user_var(
-    expr: &Expr,
-    overlay: Option<&HashMap<String, String>>,
-) -> Option<String> {
+pub(crate) fn eval_user_var(expr: &Expr, session: Option<&Session>) -> Option<String> {
     let name = user_var_name(expr)?;
     Some(
-        overlay
-            .and_then(|m| m.get(&name).cloned())
+        session
+            .and_then(|s| {
+                s.user_vars
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .get(&name)
+                    .cloned()
+            })
             .unwrap_or_default(),
     )
 }
@@ -338,6 +351,9 @@ fn lookup_session_var(
     let key = name.to_ascii_lowercase();
     if let Some(map) = overlay {
         if let Some(v) = map.get(&key) {
+            if v.is_empty() {
+                return Ok(rusql_core::DISPLAY_EMPTY.to_string());
+            }
             return Ok(v.clone());
         }
     }
@@ -350,6 +366,7 @@ fn default_session_var(key: &str, display_name: &str) -> Result<String, ExecErro
         "version_comment" => Ok(VERSION_COMMENT.to_string()),
         "autocommit" => Ok("1".into()),
         "sql_mode" => Ok(SQL_MODE_STUB.into()),
+        "optimizer_switch" => Ok(OPTIMIZER_SWITCH_STUB.into()),
         "character_set_client"
         | "character_set_connection"
         | "character_set_results"
@@ -363,6 +380,11 @@ fn default_session_var(key: &str, display_name: &str) -> Result<String, ExecErro
         "transaction_isolation" | "tx_isolation" => Ok(TRANSACTION_ISOLATION.into()),
         "max_allowed_packet" => Ok(MAX_ALLOWED_PACKET.into()),
         "innodb_lock_wait_timeout" => Ok("50".into()),
+        "optimizer_search_depth" => Ok("62".into()),
+        "join_buffer_size" => Ok("262144".into()),
+        "sort_buffer_size" => Ok("262144".into()),
+        "sql_buffer_result" | "big_tables" => Ok("0".into()),
+        "connect_timeout" => Ok("10".into()),
         "license" => Ok(LICENSE.into()),
         "long_query_time" => Ok(LONG_QUERY_TIME_DEFAULT.into()),
         "slow_query_log" => Ok("0".into()),
@@ -370,6 +392,7 @@ fn default_session_var(key: &str, display_name: &str) -> Result<String, ExecErro
         "general_log" => Ok("0".into()),
         "general_log_file" => Ok(GENERAL_LOG_FILE_DEFAULT.into()),
         "log_error" => Ok(LOG_ERROR_STDERR.into()),
+        "timestamp" => Ok("0".into()),
         _ => Err(ExecError::Mysql {
             code: 1193,
             message: rusql_i18n::messages::sql_unknown_system_variable(display_name),
@@ -986,6 +1009,21 @@ fn apply_set_variable(
     values: &[Expr],
 ) -> Result<QueryResult, ExecError> {
     let vars: &[ObjectName] = variables.as_ref();
+    if vars.len() > 1 || values.len() > 1 {
+        if vars.len() != values.len() {
+            return Err(ExecError::Message(
+                rusql_i18n::messages::sql_set_multi_assign_unsupported(),
+            ));
+        }
+        for (name, value) in vars.iter().zip(values.iter()) {
+            apply_set_variable(
+                session,
+                &OneOrManyWithParens::One(name.clone()),
+                std::slice::from_ref(value),
+            )?;
+        }
+        return Ok(QueryResult::Ok { rows_affected: 0 });
+    }
     if vars.len() != 1 || values.len() != 1 {
         return Err(ExecError::Message(
             rusql_i18n::messages::sql_set_multi_assign_unsupported(),
@@ -1027,7 +1065,13 @@ fn apply_set_variable(
             message: rusql_i18n::messages::sql_variable_is_readonly(&key),
         });
     }
-    let raw = expr_to_set_value(&values[0])?;
+    let raw = {
+        let empty_row: rusql_storage::Row = Vec::new();
+        let empty_cols: Vec<String> = Vec::new();
+        expr_to_set_value(&values[0]).or_else(|_| {
+            crate::expr::eval_expr(&empty_row, &empty_cols, &values[0], Some(session))
+        })?
+    };
     let stored = normalize_assignment(&key, &raw)?;
     for overlay_key in overlay_keys(&key) {
         session.session_vars.insert(overlay_key, stored.clone());
@@ -1046,9 +1090,17 @@ fn apply_user_var_set(
         .to_ascii_lowercase();
     let empty_row: rusql_storage::Row = Vec::new();
     let empty_cols: Vec<String> = Vec::new();
-    let stored = expr_to_set_value(value)
-        .or_else(|_| crate::expr::eval_expr(&empty_row, &empty_cols, value, Some(session)))?;
-    session.user_vars.insert(key, stored);
+    let stored = if let Some(sys) = eval_session_var(value, Some(&session.session_vars))? {
+        sys
+    } else {
+        expr_to_set_value(value)
+            .or_else(|_| crate::expr::eval_expr(&empty_row, &empty_cols, value, Some(session)))?
+    };
+    session
+        .user_vars
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(key, stored);
     Ok(QueryResult::Ok { rows_affected: 0 })
 }
 
@@ -1088,6 +1140,10 @@ fn expr_to_set_value(expr: &Expr) -> Result<String, ExecError> {
         Expr::Value(Value::Number(n, _)) => Ok(n.clone()),
         Expr::Value(Value::SingleQuotedString(s) | Value::DoubleQuotedString(s)) => Ok(s.clone()),
         Expr::Value(Value::Boolean(b)) => Ok(if *b { "1".into() } else { "0".into() }),
+        Expr::Identifier(id) if id.value.starts_with('@') => Err(ExecError::Mysql {
+            code: 1231,
+            message: rusql_i18n::messages::sql_wrong_value_for_var("SET", &id.value),
+        }),
         Expr::Identifier(id) => Ok(id.value.clone()),
         Expr::UnaryOp {
             op: sqlparser::ast::UnaryOperator::Minus,
@@ -1104,6 +1160,25 @@ fn expr_to_set_value(expr: &Expr) -> Result<String, ExecError> {
 }
 
 fn normalize_assignment(name: &str, raw: &str) -> Result<String, ExecError> {
+    if name == "sql_mode" && raw.eq_ignore_ascii_case("default") {
+        return Ok(SQL_MODE_STUB.into());
+    }
+    if name == "sql_mode" {
+        return normalize_sql_mode(raw);
+    }
+    if name == "optimizer_switch" {
+        return normalize_optimizer_switch(raw);
+    }
+    if name == "sql_buffer_result" || name == "big_tables" {
+        return match raw.trim().to_ascii_lowercase().as_str() {
+            "0" | "off" | "false" | "no" => Ok("0".into()),
+            "1" | "on" | "true" | "yes" => Ok("1".into()),
+            _ => Err(ExecError::Mysql {
+                code: 1231,
+                message: rusql_i18n::messages::sql_wrong_value_for_var(name, raw),
+            }),
+        };
+    }
     if name == "autocommit" {
         return match raw.trim().to_ascii_lowercase().as_str() {
             "0" | "off" | "false" | "no" => Ok("0".into()),
@@ -1115,6 +1190,107 @@ fn normalize_assignment(name: &str, raw: &str) -> Result<String, ExecError> {
         };
     }
     Ok(raw.to_string())
+}
+
+fn normalize_sql_mode(raw: &str) -> Result<String, ExecError> {
+    const MODES: &[&str] = &[
+        "ALLOW_INVALID_DATES",
+        "ANSI",
+        "ANSI_QUOTES",
+        "ERROR_FOR_DIVISION_BY_ZERO",
+        "HIGH_NOT_PRECEDENCE",
+        "IGNORE_SPACE",
+        "NO_AUTO_VALUE_ON_ZERO",
+        "NO_BACKSLASH_ESCAPES",
+        "NO_DIR_IN_CREATE",
+        "NO_ENGINE_SUBSTITUTION",
+        "NO_FIELD_OPTIONS",
+        "NO_KEY_OPTIONS",
+        "NO_TABLE_OPTIONS",
+        "NO_UNSIGNED_SUBTRACTION",
+        "NO_ZERO_DATE",
+        "NO_ZERO_IN_DATE",
+        "ONLY_FULL_GROUP_BY",
+        "PAD_CHAR_TO_FULL_LENGTH",
+        "PIPES_AS_CONCAT",
+        "REAL_AS_FLOAT",
+        "STRICT_ALL_TABLES",
+        "STRICT_TRANS_TABLES",
+        "TIME_TRUNCATE_FRACTIONAL",
+        "TRADITIONAL",
+    ];
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    let mut out = Vec::new();
+    for part in trimmed.split(',') {
+        let mode = part.trim().to_ascii_uppercase();
+        if !MODES.contains(&mode.as_str()) {
+            return Err(ExecError::Mysql {
+                code: 1231,
+                message: rusql_i18n::messages::sql_wrong_value_for_var("sql_mode", raw),
+            });
+        }
+        out.push(mode);
+    }
+    Ok(out.join(","))
+}
+
+fn normalize_optimizer_switch(raw: &str) -> Result<String, ExecError> {
+    const FLAGS: &[&str] = &[
+        "batched_key_access",
+        "block_nested_loop",
+        "condition_fanout_filter",
+        "derived_condition_pushdown",
+        "derived_merge",
+        "duplicateweedout",
+        "engine_condition_pushdown",
+        "firstmatch",
+        "hash_join",
+        "hypergraph_optimizer",
+        "index_condition_pushdown",
+        "index_merge",
+        "index_merge_intersection",
+        "index_merge_sort_union",
+        "index_merge_union",
+        "loosescan",
+        "materialization",
+        "mrr",
+        "mrr_cost_based",
+        "prefer_ordering_index",
+        "semijoin",
+        "skip_scan",
+        "subquery_materialization_cost_based",
+        "subquery_to_derived",
+        "use_index_extensions",
+        "use_invisible_indexes",
+    ];
+    let trimmed = raw.trim();
+    if trimmed.eq_ignore_ascii_case("default") {
+        return Ok(OPTIMIZER_SWITCH_STUB.into());
+    }
+    for part in trimmed.split(',') {
+        let part = part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        let Some((flag, value)) = part.split_once('=') else {
+            return Err(ExecError::Mysql {
+                code: 1231,
+                message: rusql_i18n::messages::sql_wrong_value_for_var("optimizer_switch", raw),
+            });
+        };
+        let flag = flag.trim().to_ascii_lowercase();
+        let value = value.trim().to_ascii_lowercase();
+        if !FLAGS.contains(&flag.as_str()) || !matches!(value.as_str(), "on" | "off" | "default") {
+            return Err(ExecError::Mysql {
+                code: 1231,
+                message: rusql_i18n::messages::sql_wrong_value_for_var("optimizer_switch", raw),
+            });
+        }
+    }
+    Ok(trimmed.to_string())
 }
 
 fn like_ci(name: &str, pattern: &str) -> bool {

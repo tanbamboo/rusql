@@ -574,6 +574,16 @@ impl StorageEngine for OverlayEngine<'_> {
         self.txn.overlay.add_column(table, column)
     }
 
+    fn move_column(
+        &mut self,
+        table: &str,
+        column: &str,
+        position: usize,
+    ) -> Result<(), StorageError> {
+        self.ensure_table(table)?;
+        self.txn.overlay.move_column(table, column, position)
+    }
+
     fn set_auto_increment(&mut self, table: &str, next: u64) -> Result<(), StorageError> {
         self.ensure_table(table)?;
         self.push_pending(WalRecord::from_set_auto_increment(table, next));

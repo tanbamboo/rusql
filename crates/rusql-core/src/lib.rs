@@ -41,7 +41,7 @@ pub use user_locks::{
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// Default logical database name (MySQL `rusql` schema).
 pub const DEFAULT_SCHEMA: &str = "rusql";
@@ -121,6 +121,9 @@ pub struct ColumnDef {
     /// Omitted from `SELECT *` when true (M150 / MySQL 8.0.23+).
     #[serde(default)]
     pub invisible: bool,
+    /// Column `COMMENT`. Empty when the column has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
 }
 
 fn default_nullable() -> bool {
@@ -139,6 +142,7 @@ impl ColumnDef {
             virtual_generated: None,
             default: None,
             invisible: false,
+            comment: None,
         }
     }
 
@@ -333,6 +337,9 @@ pub struct TableMeta {
     /// Session-scoped table. Not written to the durable WAL (M206).
     #[serde(default)]
     pub temporary: bool,
+    /// Table `COMMENT`. Empty when the table has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
 }
 
 impl Default for TableMeta {
@@ -348,6 +355,7 @@ impl Default for TableMeta {
             table_stats: None,
             engine_name: None,
             temporary: false,
+            comment: None,
         }
     }
 }
@@ -399,6 +407,9 @@ pub struct IndexMeta {
     /// Inverted token index for `MATCH … AGAINST` (M197). Not a B-tree equality key.
     #[serde(default)]
     pub fulltext: bool,
+    /// MySQL `INDEX_COMMENT`. Empty when the index has no comment.
+    #[serde(default)]
+    pub comment: String,
 }
 
 impl IndexMeta {
@@ -410,6 +421,7 @@ impl IndexMeta {
             invisible: false,
             functional_key: None,
             fulltext: false,
+            comment: String::new(),
         }
     }
 
@@ -632,7 +644,8 @@ pub struct Session {
     /// In-memory `SET @@` overlay for this connection (not WAL).
     pub session_vars: HashMap<String, String>,
     /// In-memory user variables (`@foo`) for this connection (not WAL).
-    pub user_vars: HashMap<String, String>,
+    /// `Mutex` so expression evaluation can assign `@foo := expr` through `&Session`.
+    pub user_vars: Mutex<HashMap<String, String>>,
     /// Named advisory locks for `GET_LOCK` / `RELEASE_LOCK` (shared across connections).
     pub user_locks: Arc<UserLockRegistry>,
     /// Session-scoped text `PREPARE` statements (`PREPARE name FROM 'sql'`).
@@ -646,6 +659,9 @@ pub struct Session {
     pub active_roles: Vec<Account>,
     /// Normal storage key (`t` or `db.t`) to the ephemeral key of a temporary table (M206).
     pub temporary_keys: HashMap<String, String>,
+    /// Original SQL of the statement being executed. Used so result column names
+    /// keep the client's keyword case (`NULL and 0`).
+    pub statement_sql: String,
 }
 
 impl Session {
@@ -664,13 +680,14 @@ impl Session {
             found_rows: 0,
             sql_calc_found_rows: false,
             session_vars: HashMap::new(),
-            user_vars: HashMap::new(),
+            user_vars: Mutex::new(HashMap::new()),
             user_locks: Arc::new(UserLockRegistry::new()),
             text_prepared: HashMap::new(),
             client_delimiter: ";".to_string(),
             result_collation: 255,
             active_roles: Vec::new(),
             temporary_keys: HashMap::new(),
+            statement_sql: String::new(),
         }
     }
 
@@ -678,7 +695,10 @@ impl Session {
     /// names (`COM_RESET_CONNECTION` / `COM_CHANGE_USER`).
     pub fn clear_session_vars(&mut self) {
         self.session_vars.clear();
-        self.user_vars.clear();
+        self.user_vars
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clear();
         self.text_prepared.clear();
         self.client_delimiter = ";".to_string();
         self.active_roles.clear();

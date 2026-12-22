@@ -52,6 +52,15 @@ impl Collation {
     pub fn eq(self, a: &str, b: &str) -> bool {
         self.compare(a, b) == Ordering::Equal
     }
+
+    /// Canonical bytes used for `GROUP BY` and `DISTINCT` under this collation.
+    pub fn weight(self, s: &str) -> String {
+        let bytes = match self {
+            Self::Utf8Mb4_0900AiCi => ai_ci_0900_sort_key(s),
+            Self::Utf8Mb4UnicodeCi => unicode_ci_sort_key(s),
+        };
+        String::from_utf8(bytes).unwrap_or_else(|_| s.to_string())
+    }
 }
 
 /// Default character set for schemas (rusql catalog default).

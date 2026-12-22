@@ -38,6 +38,13 @@ pub struct FunctionMeta {
     pub name: String,
     pub return_type: String,
     pub return_expr: String,
+    /// Statements before `RETURN`, such as `SET @cnt := @cnt + 1`.
+    #[serde(default)]
+    pub body: Vec<String>,
+    /// `DETERMINISTIC` on `CREATE FUNCTION`. MySQL may evaluate a deterministic
+    /// function with no arguments once per statement.
+    #[serde(default)]
+    pub deterministic: bool,
 }
 
 impl FunctionMeta {
@@ -346,6 +353,8 @@ mod tests {
             name: "f".into(),
             return_type: "INT".into(),
             return_expr: "1".into(),
+            body: Vec::new(),
+            deterministic: false,
         };
         assert_eq!(proc.parameters().count(), 0);
         assert_eq!(func.parameters().count(), 0);

@@ -68,6 +68,8 @@ pub enum WalRecord {
         columns: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         column: Option<String>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        comment: String,
     },
     DropTable {
         name: String,
@@ -189,6 +191,7 @@ impl WalRecord {
                 table: meta.table.clone(),
                 columns: meta.columns.clone(),
                 column: Some(FULLTEXT_INDEX_WAL_MARKER.to_string()),
+                comment: meta.comment.clone(),
             };
         }
         if let Some(ref key) = meta.functional_key {
@@ -197,6 +200,7 @@ impl WalRecord {
                 table: meta.table.clone(),
                 columns: Vec::new(),
                 column: Some(format!("{FUNCTIONAL_INDEX_WAL_MARKER}{key}")),
+                comment: meta.comment.clone(),
             };
         }
         if meta.columns.len() == 1 {
@@ -205,6 +209,7 @@ impl WalRecord {
                 table: meta.table.clone(),
                 columns: Vec::new(),
                 column: Some(meta.columns[0].clone()),
+                comment: meta.comment.clone(),
             };
         }
         Self::CreateIndex {
@@ -212,6 +217,7 @@ impl WalRecord {
             table: meta.table.clone(),
             columns: meta.columns.clone(),
             column: None,
+            comment: meta.comment.clone(),
         }
     }
 

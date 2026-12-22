@@ -206,8 +206,7 @@ pub fn parse_command_with_server_caps(
         COM_QUIT => Ok(ClientCommand::Quit),
         COM_PING => Ok(ClientCommand::Ping),
         COM_INIT_DB => {
-            let db = std::str::from_utf8(&payload[1..])
-                .map_err(|_| ProtocolError::invalid_packet())?
+            let db = decode_client_text(&payload[1..])?
                 .trim_end_matches('\0')
                 .to_string();
             if db.is_empty() {
@@ -218,15 +217,13 @@ pub fn parse_command_with_server_caps(
         COM_QUERY => {
             let body = &payload[1..];
             let sql_start = com_query_sql_start(body, client_caps, server_caps)?;
-            let sql = std::str::from_utf8(&body[sql_start..])
-                .map_err(|_| ProtocolError::invalid_packet())?
+            let sql = decode_client_text(&body[sql_start..])?
                 .trim_end_matches('\0')
                 .to_string();
             Ok(ClientCommand::Query(sql))
         }
         COM_STMT_PREPARE => {
-            let sql = std::str::from_utf8(&payload[1..])
-                .map_err(|_| ProtocolError::invalid_packet())?
+            let sql = decode_client_text(&payload[1..])?
                 .trim_end_matches('\0')
                 .to_string();
             Ok(ClientCommand::StmtPrepare(sql))
@@ -409,6 +406,16 @@ fn skip_binary_value(body: &[u8], pos: usize, col_type: u8) -> Result<usize, Pro
         _ => Err(ProtocolError::Message(format!(
             "unsupported query attribute type: 0x{col_type:02X}"
         ))),
+    }
+}
+
+/// Decode a client string. Valid UTF-8 stays UTF-8. A latin1 client, including
+/// `mariadb-test`, sends bytes such as `0xFC` that are not UTF-8; those bytes
+/// map to the matching Unicode scalar so the query is not rejected as a bad packet.
+fn decode_client_text(bytes: &[u8]) -> Result<String, ProtocolError> {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => Ok(text.to_string()),
+        Err(_) => Ok(bytes.iter().copied().map(char::from).collect()),
     }
 }
 

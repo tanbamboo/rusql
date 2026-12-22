@@ -28,7 +28,7 @@ sha1 = "0.10"
 sha2 = "0.10"
 rsa = { version = "0.9", features = ["sha1", "pem"] }
 rand = "0.8"
-sqlparser = "0.53"
+sqlparser = { version = "0.53", features = ["visitor"] }
 thiserror = "2"
 tokio = { version = "1", features = ["full"] }
 unicode-normalization = "0.1"

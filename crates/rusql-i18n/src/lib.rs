@@ -124,6 +124,34 @@ pub mod messages {
         tr("sql.parse_error").replace("%{detail}", detail)
     }
 
+    pub fn sql_empty_query() -> String {
+        tr("sql.empty_query")
+    }
+
+    pub fn sql_invalid_group_function() -> String {
+        tr("sql.invalid_group_function")
+    }
+
+    pub fn sql_not_in_group_by(name: &str) -> String {
+        tr("sql.not_in_group_by").replace("%{name}", name)
+    }
+
+    pub fn sql_mix_of_group_func_and_fields(name: &str) -> String {
+        tr("sql.mix_of_group_func_and_fields").replace("%{name}", name)
+    }
+
+    pub fn sql_unknown_column_order_clause(name: &str) -> String {
+        tr("sql.unknown_column_order_clause").replace("%{name}", name)
+    }
+
+    pub fn sql_unknown_column_group_statement(name: &str) -> String {
+        tr("sql.unknown_column_group_statement").replace("%{name}", name)
+    }
+
+    pub fn sql_union_order_table(name: &str) -> String {
+        tr("sql.union_order_table").replace("%{name}", name)
+    }
+
     pub fn sql_syntax_error(near: &str, line: u32) -> String {
         tr("sql.syntax_error")
             .replace("%{near}", near)
@@ -189,6 +217,10 @@ pub mod messages {
 
     pub fn sql_unknown_column_field_list(name: &str) -> String {
         tr("sql.unknown_column_field_list").replace("%{name}", name)
+    }
+
+    pub fn sql_unknown_column_on_clause(name: &str) -> String {
+        tr("sql.unknown_column_on_clause").replace("%{name}", name)
     }
 
     pub fn account_admin_required(user: &str, host: &str) -> String {
@@ -268,6 +300,79 @@ pub mod messages {
 
     pub fn sql_column_cannot_be_null(name: &str) -> String {
         tr("sql.column_cannot_be_null").replace("%{name}", name)
+    }
+
+    pub fn sql_incorrect_date_value(value: &str, name: &str, row: u32) -> String {
+        tr("sql.incorrect_date_value")
+            .replace("%{value}", value)
+            .replace("%{name}", name)
+            .replace("%{row}", &row.to_string())
+    }
+
+    pub fn sql_incorrect_date_compare(value: &str) -> String {
+        tr("sql.incorrect_date_compare").replace("%{value}", value)
+    }
+
+    pub fn sql_operand_columns(count: u32) -> String {
+        tr("sql.operand_columns").replace("%{count}", &count.to_string())
+    }
+
+    pub fn sql_unsupported_row_comparison() -> String {
+        tr("sql.unsupported_row_comparison")
+    }
+
+    pub fn sql_invalid_default_value(name: &str) -> String {
+        tr("sql.invalid_default_value").replace("%{name}", name)
+    }
+
+    pub fn sql_out_of_range_value(name: &str, row: u32) -> String {
+        tr("sql.out_of_range_value")
+            .replace("%{name}", name)
+            .replace("%{row}", &row.to_string())
+    }
+
+    pub fn sql_unknown_table_in_information_schema(name: &str) -> String {
+        tr("sql.unknown_table_in_information_schema").replace("%{name}", name)
+    }
+
+    pub fn sql_unknown_table(name: &str) -> String {
+        tr("sql.unknown_table").replace("%{name}", name)
+    }
+
+    pub fn sql_too_high_select_nesting() -> String {
+        tr("sql.too_high_select_nesting")
+    }
+
+    pub fn sql_ambiguous_column(name: &str) -> String {
+        tr("sql.ambiguous_column").replace("%{name}", name)
+    }
+
+    pub fn sql_key_does_not_exist(key: &str, table: &str) -> String {
+        tr("sql.key_does_not_exist")
+            .replace("%{key}", key)
+            .replace("%{table}", table)
+    }
+
+    pub fn sql_wrong_usage(used: &str, allowed: &str) -> String {
+        tr("sql.wrong_usage")
+            .replace("%{used}", used)
+            .replace("%{allowed}", allowed)
+    }
+
+    pub fn sql_wrong_arguments(name: &str) -> String {
+        tr("sql.wrong_arguments").replace("%{name}", name)
+    }
+
+    pub fn sql_incorrect_column_name(name: &str) -> String {
+        tr("sql.incorrect_column_name").replace("%{name}", name)
+    }
+
+    pub fn sql_subquery_no_1_row() -> String {
+        tr("sql.subquery_no_1_row")
+    }
+
+    pub fn sql_incorrect_execute_arguments() -> String {
+        tr("sql.incorrect_execute_arguments")
     }
 
     pub fn sql_drop_index_not_found(index: &str, _table: &str) -> String {
@@ -534,6 +639,12 @@ pub mod messages {
 
     pub fn sql_unknown_collation(name: &str) -> String {
         tr("sql.unknown_collation").replace("%{name}", name)
+    }
+
+    pub fn sql_collation_charset_mismatch(collation: &str, charset: &str) -> String {
+        tr("sql.collation_charset_mismatch")
+            .replace("%{collation}", collation)
+            .replace("%{charset}", charset)
     }
 
     pub fn sql_invalid_json_text(detail: &str) -> String {

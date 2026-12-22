@@ -10,7 +10,7 @@
 
 完整矩阵（可用、桩实现、缺失，以及何时可以尝试 rusql）：[rusql 与 MySQL 测试报告](reports/rusql-vs-mysql.md)。
 
-测试预发布 **0.1.0-rc5**（不是即插即用）：`rusql-server --version` 打印 `0.1.0-rc5`，`SELECT VERSION()` 仍是 `8.0.33-rusql`（握手和 binlog 的标识；清单接受这个字符串）。本标签的基础协议清单见 [fundamental-protocol-suite-2026-12-17-rc5.md](reports/fundamental-protocol-suite-2026-12-17-rc5.md)（97 一致、1 差异、0 缺口）。差异是 `SHOW INDEX` 的基数。摘要：[v0.1.0-rc5-test-report.md](reports/v0.1.0-rc5-test-report.md)。议题 #362 和 #363 仍开放。先前记录仍在 [fundamental-protocol-suite-2026-12-16-rc4.md](reports/fundamental-protocol-suite-2026-12-16-rc4.md)、[fundamental-protocol-suite-2026-12-16-rc3.md](reports/fundamental-protocol-suite-2026-12-16-rc3.md)、[fundamental-protocol-suite-2026-12-15-rc2.md](reports/fundamental-protocol-suite-2026-12-15-rc2.md) 和 [fundamental-protocol-suite-2026-12-15-rc2-followup.md](reports/fundamental-protocol-suite-2026-12-15-rc2-followup.md)。`USE` 或握手选定数据库之前，`DATABASE()` 为 NULL。`USER()` 和 `SESSION_USER()` 是 `user@客户端地址`（TCP 对端）。`CURRENT_USER()` 是登录账号（默认账号为 `root@%`）。`CONNECTION_ID()` 是本服务器的连接号。不是 SQL 的语句返回 errno 1064 和 SQLSTATE `42000`，文本采用 MySQL 的 “near … at line” 句式（中文界面为对应译文）。`BEGIN` 保持当前库。`NOT NULL`、`UNIQUE`、`CREATE TABLE IF NOT EXISTS`、`DROP VIEW` 和 `DROP DATABASE` 在这些用例上返回与 MySQL 相同的 errno。`SUM` / `MIN` / `MAX`，以及空表上的 `COUNT(*)`，会返回一行。`ORDER BY` 可以使用不在选择列表中的源列。`NOW()` 可能相差一秒。`SHOW DATABASES` 列出 `information_schema`、`mysql`、`performance_schema` 和 `sys`，以及你创建的库。它不列出内部默认目录 `rusql`。`USE rusql` 仍然成功。这三个名字是空库，它们不是 MySQL 的系统目录。`SHOW INDEX` 使用 MySQL 8.0 的 15 列。`RANGE` 帧按排序键的同行组计算。字符串结果使用排序规则 255（`utf8mb4_0900_ai_ci`）。
+测试预发布 **0.1.0-rc5**（不是即插即用）：`rusql-server --version` 打印 `0.1.0-rc5`，`SELECT VERSION()` 仍是 `8.0.33-rusql`（握手和 binlog 的标识；清单接受这个字符串）。本标签的基础协议清单见 [fundamental-protocol-suite-2026-12-17-rc5.md](reports/fundamental-protocol-suite-2026-12-17-rc5.md)（97 一致、1 差异、0 缺口）。差异是 `SHOW INDEX` 的基数。摘要：[v0.1.0-rc5-test-report.md](reports/v0.1.0-rc5-test-report.md)。议题 #362 和 #363 仍开放。先前记录仍在 [fundamental-protocol-suite-2026-12-16-rc4.md](reports/fundamental-protocol-suite-2026-12-16-rc4.md)、[fundamental-protocol-suite-2026-12-16-rc3.md](reports/fundamental-protocol-suite-2026-12-16-rc3.md)、[fundamental-protocol-suite-2026-12-15-rc2.md](reports/fundamental-protocol-suite-2026-12-15-rc2.md) 和 [fundamental-protocol-suite-2026-12-15-rc2-followup.md](reports/fundamental-protocol-suite-2026-12-15-rc2-followup.md)。`USE` 或握手选定数据库之前，`DATABASE()` 为 NULL。`USER()` 和 `SESSION_USER()` 是 `user@客户端地址`（TCP 对端）。`CURRENT_USER()` 是登录账号（默认账号为 `root@%`）。`CONNECTION_ID()` 是本服务器的连接号。不是 SQL 的语句返回 errno 1064 和 SQLSTATE `42000`，文本采用 MySQL 的 “near … at line” 句式（中文界面为对应译文）。`BEGIN` 保持当前库。`NOT NULL`、`UNIQUE`、`CREATE TABLE IF NOT EXISTS`、`DROP VIEW` 和 `DROP DATABASE` 在这些用例上返回与 MySQL 相同的 errno。`SUM` / `MIN` / `MAX`，以及空表上的 `COUNT(*)`，会返回一行。`ORDER BY` 可以使用不在选择列表中的源列。`NOW()` 可能相差一秒。只有 `;` 的查询返回 errno 1065 和 `Query was empty`。`SELECT 1, 2` 返回两个值。`SHOW TABLES IN mysql` 列出 `mysql` 中的表，包括 `user`。`SHOW DATABASES` 列出 `information_schema`、`mysql`、`performance_schema` 和 `sys`，以及你创建的库。它不列出内部默认目录 `rusql`。`USE rusql` 仍然成功。这三个名字是空库，它们不是 MySQL 的系统目录。`SHOW INDEX` 使用 MySQL 8.0 的 15 列。`RANGE` 帧按排序键的同行组计算。字符串结果使用排序规则 255（`utf8mb4_0900_ai_ci`）。`SELECT ''` 是空白，并且不是 SQL NULL。`SELECT 1 FROM dual` 返回一行。`SELECT 1 << 2` 返回 `4`。`DATE` 值 `2012-00-00` 返回 errno 1292。`WHERE` 只保留谓词为 TRUE 的行，因此 `WHERE NOT (a AND 1)` 会丢掉 NULL 行。`SET @a=0, @b=0` 会设置两个变量。未设置的 `information_schema` 注释是空白，`CHAR_LENGTH` 为 `0`。以 MySQL 8.0 为准的 MariaDB `mariadb-test` 重跑见 [mariadb-test-fixes-2026-12-21.md](reports/mariadb-test-fixes-2026-12-21.md)。`bool` 和 `bulk_replace` 与这些结果文件一致。唯一索引允许多个 NULL。`SELECT 'hakan%' LIKE 'hakan\\%'` 返回 `1`。`LIMIT 2, -1` 返回 errno 1064。`CREATE TABLE t (a INT KEY, b INT)` 把 `a` 设为主键。
 
 ## 下载发布二进制
 
@@ -246,7 +246,7 @@ cargo test -p rusql-server tls_listen
 
 `root` 可以执行任何已识别的 `FLUSH`。其他账号是 errno **1227**（`RELOAD` 权限）。无法解析的文件是 errno **1105**，上一份目录保留。文件缺失则加载空目录。
 
-`FLUSH TABLES`，包括 `FLUSH TABLES WITH READ LOCK` 和表清单，是 errno **1235**。它不关闭表，也不加读锁。`FLUSH HOSTS`、`FLUSH STATUS`、`FLUSH LOGS`、`FLUSH BINARY LOGS`、`FLUSH RELAY LOGS` 以及其他已识别选项同样是 errno **1235**。`PRIVILEGES` 与其他选项混在同一列表中不会重新加载。无法识别的 `FLUSH` 语法是 errno **1064**。这里不重新加载 TLS 证书。ADR：[adr-m187-flush-privileges.md](architecture/adr-m187-flush-privileges.md)。
+`FLUSH TABLES`，包括 `FLUSH TABLES WITH READ LOCK` 和表清单，是 errno **1235**。它不关闭表，也不加读锁。`FLUSH STATUS` 成功并返回 OK 包。`FLUSH HOSTS`、`FLUSH LOGS`、`FLUSH BINARY LOGS`、`FLUSH RELAY LOGS` 以及其他已识别选项是 errno **1235**。`PRIVILEGES` 与其他选项混在同一列表中不会重新加载。无法识别的 `FLUSH` 语法是 errno **1064**。这里不重新加载 TLS 证书。ADR：[adr-m187-flush-privileges.md](architecture/adr-m187-flush-privileges.md)。
 
 ```sql
 FLUSH PRIVILEGES;
@@ -732,7 +732,7 @@ FROM information_schema.COLUMNS
 WHERE TABLE_NAME = 'users';
 ```
 
-`COLUMN_KEY` 为主键/唯一索引/非唯一索引/外键列时分别为 `PRI`、`UNI`、`MUL`。`EXTRA` 在 catalog 有元数据时包含 `auto_increment` 与 `VIRTUAL GENERATED`。无默认值时为 SQL NULL。查询不存在的 `information_schema` **表**仍为 errno 1146；按 schema 过滤且无表时返回空结果集。非完整 MySQL 8.0 `COLUMNS` 列集。mysql-diff 套件 `information_schema_columns_extra`。
+`COLUMN_KEY` 为主键/唯一索引/非唯一索引/外键列时分别为 `PRI`、`UNI`、`MUL`。`EXTRA` 在 catalog 有元数据时包含 `auto_increment` 与 `VIRTUAL GENERATED`。无默认值时为 SQL NULL。查询不存在的 `information_schema` **表**返回 errno 1109；按 schema 过滤且无表时返回空结果集。非完整 MySQL 8.0 `COLUMNS` 列集。mysql-diff 套件 `information_schema_columns_extra`。
 
 ```bash
 cargo test -p rusql-executor information_schema_columns
@@ -912,7 +912,7 @@ SELECT DATEDIFF('2026-01-02', '2026-01-01');
 SELECT DATE_FORMAT('2026-01-02', '%Y-%m-%d');
 ```
 
-`DATE_SUB`/`SUBDATE` 与 M113 `DATE_ADD` 规则一致（INTERVAL 单位、仅日期 vs 日期时间输出、`MONTH`/`YEAR` 30/365 天近似）。`DATEDIFF(expr1, expr2)` 按**日期部分**返回整天差（忽略时间）。`DATE_FORMAT` 仅支持 **`%Y`**、**`%m`**、**`%d`**、**`%H`**、**`%i`**、**`%s`** 与 **`%%`**；其他 `%` 说明符报错。不含 `STR_TO_DATE` 或完整 MySQL 格式词表。
+`DATE_SUB`/`SUBDATE` 与 M113 `DATE_ADD` 规则一致（INTERVAL 单位、仅日期 vs 日期时间输出、`MONTH`/`YEAR` 30/365 天近似）。`DATEDIFF(expr1, expr2)` 按**日期部分**返回整天差（忽略时间）。`DATE_FORMAT` 仅支持 **`%Y`**、**`%m`**、**`%d`**、**`%H`**、**`%i`**、**`%s`** 与 **`%%`**；其他 `%` 说明符报错。`STR_TO_DATE('2007-10-09','%Y-%m-%d')` 返回 `2007-10-09`。`FORMAT(11.67,1,'sk_SK')` 返回 `11,7`。`SELECT NO_SUCH_FUNC(1)` 返回 errno 1305。不含 `TIMESTAMPDIFF` 或完整 MySQL 格式词表。
 
 ```bash
 cargo test -p rusql-executor date_sub
@@ -1112,7 +1112,7 @@ SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ;
 SELECT @@transaction_isolation;
 ```
 
-面向客户端/ORM 探测的文档化 stub 集合。`@@version` 与 `VERSION()` 相同（`8.0.33-rusql`）。默认 `@@autocommit` 为 `1`。字符集变量返回 `utf8mb4`。`@@collation_connection` 为 `utf8mb4_0900_ai_ci`。`@@sql_mode` 为类 MySQL 8.0 的模式字符串（不强制执行）。连接器握手 stub：`@@auto_increment_increment` 为 `1`；`@@time_zone` 为 `SYSTEM`；`@@system_time_zone` 为 `UTC`（非主机时区）；`@@transaction_isolation` / `@@tx_isolation` 为 `REPEATABLE-READ`；`@@max_allowed_packet` 为 `67108864`；`@@license` 为 `GPL`；`@@event_scheduler` 为 `ON`（只读）。`@@gtid_executed`（M176）为 `{data_dir}/gtid.json` 中已执行 GTID 集（MySQL 形 `uuid:interval` 文本；全新服务器为空字符串；仅 GLOBAL / 只读 — `@@session.gtid_executed` 为 errno 1238）。对本集合中其他 stub，`@@session.var` 与 `@@var` 等价（`@@global.gtid_executed` 与裸 `@@gtid_executed` 相同）。未知名称返回 errno 1193。`SHOW VARIABLES` / `SHOW SESSION VARIABLES` 列出 stub 目录（`Variable_name`、`Value`），含该连接上的 `SET` 覆盖；`SHOW GLOBAL VARIABLES` 保持文档化默认值（`gtid_executed` 除外，由引擎提供）。`LIKE` 过滤该集合；不匹配的模式返回空结果。这不是完整的 MySQL 8.0 目录。
+面向客户端/ORM 探测的文档化 stub 集合。`@@version` 与 `VERSION()` 相同（`8.0.33-rusql`）。默认 `@@autocommit` 为 `1`。字符集变量返回 `utf8mb4`。`@@collation_connection` 为 `utf8mb4_0900_ai_ci`。`@@sql_mode` 为类 MySQL 8.0 的模式字符串。`ONLY_FULL_GROUP_BY` 在选择列未分组时返回 errno 1055。`NO_ZERO_DATE` 对零 `DATE` 返回 errno 1292。`HIGH_NOT_PRECEDENCE` 把 `NOT a BETWEEN` 解析成 `(NOT a) BETWEEN`。`SET sql_mode=default` 恢复该默认字符串。连接器握手 stub：`@@auto_increment_increment` 为 `1`；`@@time_zone` 为 `SYSTEM`；`@@system_time_zone` 为 `UTC`（非主机时区）；`@@transaction_isolation` / `@@tx_isolation` 为 `REPEATABLE-READ`；`@@max_allowed_packet` 为 `67108864`；`@@license` 为 `GPL`；`@@event_scheduler` 为 `ON`（只读）。`@@gtid_executed`（M176）为 `{data_dir}/gtid.json` 中已执行 GTID 集（MySQL 形 `uuid:interval` 文本；全新服务器为空字符串；仅 GLOBAL / 只读 — `@@session.gtid_executed` 为 errno 1238）。对本集合中其他 stub，`@@session.var` 与 `@@var` 等价（`@@global.gtid_executed` 与裸 `@@gtid_executed` 相同）。未知名称返回 errno 1193。`SHOW VARIABLES` / `SHOW SESSION VARIABLES` 列出 stub 目录（`Variable_name`、`Value`），含该连接上的 `SET` 覆盖；`SHOW GLOBAL VARIABLES` 保持文档化默认值（`gtid_executed` 除外，由引擎提供）。`LIKE` 过滤该集合；不匹配的模式返回空结果。这不是完整的 MySQL 8.0 目录。
 
 `SET @@var`、`SET @@session.var`、`SET SESSION var` 与 `SET var` 在该连接内存中持久化（不写 WAL）。设置 `transaction_isolation` 同时更新 `tx_isolation`（反之亦然）。`COM_RESET_CONNECTION` 与 `COM_CHANGE_USER` 恢复文档化默认值。`SET GLOBAL` 被拒绝（errno 1229）。只读 stub `version`、`version_comment`、`license`、`system_time_zone`、`event_scheduler`、`gtid_executed` 拒绝 SET（errno 1238）。autocommit 的 DML 引擎行为不变（仍为自动提交）。
 
@@ -1410,7 +1410,7 @@ SHOW CREATE VIEW gap_vw;
 SELECT name FROM gap_vw;
 ```
 
-视图不存在时创建，已存在时就地替换存储的 SELECT。查询该视图与 `SHOW CREATE VIEW` 使用新 SQL。用同名基表替换为视图返回 errno 1347。不带 `OR REPLACE` 的 `CREATE VIEW` 在重名时仍报错（M33）。这不是 `ALTER VIEW`、ALGORITHM / DEFINER / SQL SECURITY，也不是物化视图。
+视图不存在时创建，已存在时就地替换存储的 SELECT。查询该视图与 `SHOW CREATE VIEW` 使用新 SQL。用同名基表替换为视图返回 errno 1347。不带 `OR REPLACE` 的 `CREATE VIEW` 在重名时仍报错（M33）。`ALTER VIEW v1 AS SELECT 2 AS y` 会替换存储的 SELECT。空白的视图列名返回 errno 1166。这不是 ALGORITHM / DEFINER / SQL SECURITY，也不是物化视图。
 
 ```bash
 cargo test -p rusql-executor or_replace_view
@@ -2044,7 +2044,7 @@ SELECT CONSTRAINT_NAME, TABLE_NAME, CONSTRAINT_TYPE
   FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_NAME = 'child';
 ```
 
-`information_schema.TABLE_CONSTRAINTS`（亦支持 `information_schema.table_constraints`）按目录返回约束行，不再是 errno 1146。可移植列：`CONSTRAINT_SCHEMA`、`CONSTRAINT_NAME`、`TABLE_SCHEMA`、`TABLE_NAME`、`CONSTRAINT_TYPE`。主键名为 `PRIMARY`，类型为 `PRIMARY KEY`。UNIQUE 列/表约束与 `CREATE UNIQUE INDEX` 的类型为 `UNIQUE`。FOREIGN KEY 使用目录约束名（`CONSTRAINT …` 或 MySQL 风格 `{table}_ibfk_N`）。不输出 CHECK（M147）。未知 `information_schema` 表仍为 errno 1146。`KEY_COLUMN_USAGE` 与 `EVENTS` 不变。
+`information_schema.TABLE_CONSTRAINTS`（亦支持 `information_schema.table_constraints`）按目录返回约束行，不再是 errno 1146。可移植列：`CONSTRAINT_SCHEMA`、`CONSTRAINT_NAME`、`TABLE_SCHEMA`、`TABLE_NAME`、`CONSTRAINT_TYPE`。主键名为 `PRIMARY`，类型为 `PRIMARY KEY`。UNIQUE 列/表约束与 `CREATE UNIQUE INDEX` 的类型为 `UNIQUE`。FOREIGN KEY 使用目录约束名（`CONSTRAINT …` 或 MySQL 风格 `{table}_ibfk_N`）。不输出 CHECK（M147）。未知 `information_schema` 表返回 errno 1109。`KEY_COLUMN_USAGE` 与 `EVENTS` 不变。
 
 ```bash
 cargo test -p rusql-executor table_constraints
@@ -2075,7 +2075,7 @@ SELECT SPECIFIC_NAME, PARAMETER_MODE, PARAMETER_NAME, DATA_TYPE
   FROM information_schema.parameters LIMIT 1;
 ```
 
-`information_schema.PARAMETERS`（亦支持 `information_schema.parameters`）是目录视图，不再是 errno 1146。可移植列：`SPECIFIC_SCHEMA`、`SPECIFIC_NAME`、`ORDINAL_POSITION`、`PARAMETER_MODE`、`PARAMETER_NAME`、`DATA_TYPE`、`ROUTINE_TYPE`。行来自目录中的过程/函数参数。`CREATE PROCEDURE … (IN x INT, OUT y INT, INOUT z INT)` 会持久化对应模式（M132 / M165）；无参过程与 `CREATE FUNCTION` 仍为空列表。rusql 不编造参数。未知 `information_schema` 表仍为 errno 1146。
+`information_schema.PARAMETERS`（亦支持 `information_schema.parameters`）是目录视图，不再是 errno 1146。可移植列：`SPECIFIC_SCHEMA`、`SPECIFIC_NAME`、`ORDINAL_POSITION`、`PARAMETER_MODE`、`PARAMETER_NAME`、`DATA_TYPE`、`ROUTINE_TYPE`。行来自目录中的过程/函数参数。`CREATE PROCEDURE … (IN x INT, OUT y INT, INOUT z INT)` 会持久化对应模式（M132 / M165）；无参过程与 `CREATE FUNCTION` 仍为空列表。rusql 不编造参数。未知 `information_schema` 表返回 errno 1109。
 
 ```bash
 cargo test -p rusql-executor parameters
@@ -2094,7 +2094,7 @@ SHOW STATUS LIKE 'Threads%';
 SHOW STATUS LIKE 'not_a_real_status%';
 ```
 
-`SHOW STATUS`、`SHOW SESSION STATUS` 与 `SHOW GLOBAL STATUS` 返回 `Variable_name` / `Value`。在服务器上，`Questions` 统计进程启动以来的 `COM_QUERY` 包，并且包含当前语句，因此第二次 `SHOW STATUS LIKE 'Questions'` 至少多 1。`Uptime` 是进程启动以来的整秒数。`Threads_connected` 是当前连接数。Session 与 global 使用同一份进程级列表。其余名字仍是常量：`Threads_running`（`1`）、`Slow_queries`（`0`）、`Open_tables`（`0`）、`Connections`（`1`）、`Aborted_connects`（`0`）、`Bytes_received`（`0`）、`Bytes_sent`（`0`）。`LIKE` 过滤该集合；不匹配的模式（包括 `Com%`）返回零行。这不是完整的 MySQL 8.0 目录，不是按会话分开的 `Questions`，也不是实时 InnoDB 或 `performance_schema` 计数器（`performance_schema.session_status` 是 errno 1146）。`FLUSH STATUS` 是 errno 1235，不会清零这些计数。`SHOW ENGINE INNODB STATUS` 是 M193 快照，不是这份状态列表。ADR：[adr-m190-show-status.md](architecture/adr-m190-show-status.md)。
+`SHOW STATUS`、`SHOW SESSION STATUS` 与 `SHOW GLOBAL STATUS` 返回 `Variable_name` / `Value`。在服务器上，`Questions` 统计进程启动以来的 `COM_QUERY` 包，并且包含当前语句，因此第二次 `SHOW STATUS LIKE 'Questions'` 至少多 1。`Uptime` 是进程启动以来的整秒数。`Threads_connected` 是当前连接数。Session 与 global 使用同一份进程级列表。其余名字仍是常量：`Threads_running`（`1`）、`Slow_queries`（`0`）、`Open_tables`（`0`）、`Connections`（`1`）、`Aborted_connects`（`0`）、`Bytes_received`（`0`）、`Bytes_sent`（`0`）。`LIKE` 过滤该集合；不匹配的模式（包括 `Com%`）返回零行。这不是完整的 MySQL 8.0 目录，不是按会话分开的 `Questions`，也不是实时 InnoDB 或 `performance_schema` 计数器（`performance_schema.session_status` 是 errno 1146）。`FLUSH STATUS` 成功，但不会清零这些计数。`SHOW ENGINE INNODB STATUS` 是 M193 快照，不是这份状态列表。ADR：[adr-m190-show-status.md](architecture/adr-m190-show-status.md)。
 
 ```bash
 cargo test -p rusql-executor show_status_live

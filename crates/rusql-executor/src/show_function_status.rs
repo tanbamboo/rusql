@@ -88,6 +88,8 @@ mod tests {
             name: name.into(),
             return_type: "INT".into(),
             return_expr: "42".into(),
+            body: Vec::new(),
+            deterministic: false,
         });
         session
     }
